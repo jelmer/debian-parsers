@@ -7,7 +7,7 @@
 //!
 //! ```rust
 //!
-//! use debian_copyright::lossless::Copyright;
+//! use debian_copyright::edit::Copyright;
 //! use std::path::Path;
 //!
 //! let text = r#"Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
@@ -252,7 +252,7 @@ impl Copyright {
     /// # Examples
     ///
     /// ```
-    /// use debian_copyright::lossless::Copyright;
+    /// use debian_copyright::edit::Copyright;
     /// use std::path::Path;
     ///
     /// let text = "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n\
@@ -527,7 +527,7 @@ impl FileMatcher {
     /// # Examples
     ///
     /// ```
-    /// use debian_copyright::lossless::Copyright;
+    /// use debian_copyright::edit::Copyright;
     /// use std::path::Path;
     ///
     /// let text = "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n\
