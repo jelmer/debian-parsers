@@ -2072,12 +2072,16 @@ impl Entry {
                 }
             }
         } else {
+            // The comment lines above the next entry stay
+            let mut own_line = false;
             while let Some(n) = self.0.next_sibling_or_token() {
-                if matches!(n.kind(), WHITESPACE | NEWLINE | COMMENT) {
-                    n.detach();
-                } else {
-                    break;
+                match n.kind() {
+                    NEWLINE => own_line = true,
+                    WHITESPACE => {}
+                    COMMENT if !own_line => {}
+                    _ => break,
                 }
+                n.detach();
             }
         }
         self.0.detach();
@@ -5611,6 +5615,11 @@ Description: test
             relations.entries().next().unwrap().to_string(),
             "python3-all-dev"
         );
+        assert_eq!(relations.to_string(), "#  commented-out,\npython3-all-dev");
+
+        let mut relations: Relations = "dh-python, # note\n python3-all-dev".parse().unwrap();
+        relations.remove_entry(0);
+        assert_eq!(relations.to_string(), "python3-all-dev");
     }
 
     #[test]
@@ -5634,6 +5643,8 @@ Description: test
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].to_string(), "dh-python");
         assert_eq!(entries[1].to_string(), "libfoo-dev");
+        // The comment line right above the dropped entry goes with it
+        assert_eq!(relations.to_string(), "dh-python,\nlibfoo-dev");
     }
 
     #[test]
