@@ -166,7 +166,8 @@ impl PatchHeader {
     pub fn set_last_update_jiff(&mut self, date: jiff::civil::Date) {
         #[cfg(feature = "chrono")]
         {
-            self.last_update = deserialize_date(&date.strftime(crate::DATE_FORMAT).to_string()).ok();
+            self.last_update =
+                deserialize_date(&date.strftime(crate::DATE_FORMAT).to_string()).ok();
         }
         #[cfg(not(feature = "chrono"))]
         {
