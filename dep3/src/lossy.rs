@@ -20,15 +20,46 @@
 use crate::fields::*;
 use deb822_fast::{FromDeb822, FromDeb822Paragraph, Paragraph, ToDeb822, ToDeb822Paragraph};
 
-/// The `last_update` field is a `chrono::NaiveDate` today. Routing the deb822
-/// conversions through this pair keeps the date type in one place, so chrono could
-/// be made optional without touching the field's callers.
-fn deserialize_date(s: &str) -> Result<chrono::NaiveDate, String> {
+/// Last-update date backed by Chrono when the `chrono` feature is enabled.
+#[cfg(feature = "chrono")]
+pub type LastUpdateDate = chrono::NaiveDate;
+
+/// Last-update date backed by Jiff when only the `jiff` date feature is enabled.
+#[cfg(all(not(feature = "chrono"), feature = "jiff"))]
+pub type LastUpdateDate = jiff::civil::Date;
+
+/// Raw last-update field when neither date feature is enabled.
+#[cfg(not(any(feature = "chrono", feature = "jiff")))]
+pub type LastUpdateDate = String;
+
+#[cfg(feature = "chrono")]
+fn deserialize_date(s: &str) -> Result<LastUpdateDate, String> {
     chrono::NaiveDate::parse_from_str(s, crate::DATE_FORMAT).map_err(|e| e.to_string())
 }
 
-fn serialize_date(date: &chrono::NaiveDate) -> String {
+#[cfg(all(not(feature = "chrono"), feature = "jiff"))]
+fn deserialize_date(s: &str) -> Result<LastUpdateDate, String> {
+    jiff::civil::Date::strptime(crate::DATE_FORMAT, s).map_err(|e| e.to_string())
+}
+
+#[cfg(not(any(feature = "chrono", feature = "jiff")))]
+fn deserialize_date(s: &str) -> Result<LastUpdateDate, String> {
+    Ok(s.to_owned())
+}
+
+#[cfg(feature = "chrono")]
+fn serialize_date(date: &LastUpdateDate) -> String {
     date.format(crate::DATE_FORMAT).to_string()
+}
+
+#[cfg(all(not(feature = "chrono"), feature = "jiff"))]
+fn serialize_date(date: &LastUpdateDate) -> String {
+    date.strftime(crate::DATE_FORMAT).to_string()
+}
+
+#[cfg(not(any(feature = "chrono", feature = "jiff")))]
+fn serialize_date(date: &LastUpdateDate) -> String {
+    date.clone()
 }
 
 fn deserialize_origin(s: &str) -> Result<(Option<OriginCategory>, Origin), String> {
@@ -64,7 +95,7 @@ pub struct PatchHeader {
 
     #[deb822(field = "Last-Update", deserialize_with = deserialize_date, serialize_with = serialize_date)]
     /// The date of the last update.
-    pub last_update: Option<chrono::NaiveDate>,
+    pub last_update: Option<LastUpdateDate>,
 
     #[deb822(field = "Applied-Upstream")]
     /// Whether the patch has been applied upstream.
@@ -133,7 +164,14 @@ impl PatchHeader {
     /// Set the `Last-Update` field from a [`jiff::civil::Date`].
     #[cfg(feature = "jiff")]
     pub fn set_last_update_jiff(&mut self, date: jiff::civil::Date) {
-        self.last_update = deserialize_date(&date.strftime(crate::DATE_FORMAT).to_string()).ok();
+        #[cfg(feature = "chrono")]
+        {
+            self.last_update = deserialize_date(&date.strftime(crate::DATE_FORMAT).to_string()).ok();
+        }
+        #[cfg(not(feature = "chrono"))]
+        {
+            self.last_update = Some(date);
+        }
     }
 }
 
@@ -381,7 +419,7 @@ Last-Update: 2010-03-29
     }
 
     /// The jiff setter writes through to the chrono-typed field, so both views agree.
-    #[cfg(feature = "jiff")]
+    #[cfg(all(feature = "jiff", feature = "chrono"))]
     #[test]
     fn test_last_update_jiff_and_chrono_agree() {
         use std::str::FromStr;

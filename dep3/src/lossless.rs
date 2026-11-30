@@ -114,6 +114,7 @@ impl PatchHeader {
     }
 
     /// Get the last update date of the patch.
+    #[cfg(feature = "chrono")]
     #[deprecated(
         since = "0.2.5",
         note = "Use last_update_str or last_update_jiff instead"
@@ -126,6 +127,7 @@ impl PatchHeader {
     }
 
     /// Set the date of the last update
+    #[cfg(feature = "chrono")]
     #[deprecated(
         since = "0.2.5",
         note = "Use set_last_update_str or set_last_update_jiff instead"
@@ -575,6 +577,7 @@ Bug-Ubuntu: http://bugs.launchpad.net/123
     }
 
     #[test]
+    #[cfg(feature = "chrono")]
     #[allow(deprecated)]
     fn test_set_last_update() {
         let text = r#"Description: Fix widget frobnication speeds

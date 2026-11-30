@@ -895,7 +895,7 @@ name = "debian-changelog"
 version = "0.2.26"
 dependencies = [
  "chrono",
- "debversion 0.5.5 (registry+https://github.com/rust-lang/crates.io-index)",
+ "debversion 0.5.6",
  "flate2",
  "jiff 0.2.46",
  "lazy-regex",
@@ -915,7 +915,7 @@ dependencies = [
  "chrono",
  "deb822-fast",
  "deb822-lossless",
- "debversion 0.5.5 (registry+https://github.com/rust-lang/crates.io-index)",
+ "debversion 0.5.6",
  "jiff 0.2.46",
  "pyo3",
  "regex",
@@ -931,7 +931,7 @@ version = "0.1.56"
 dependencies = [
  "deb822-fast",
  "deb822-lossless",
- "debversion 0.5.5 (registry+https://github.com/rust-lang/crates.io-index)",
+ "debversion 0.5.5",
  "regex",
 ]
 
@@ -942,7 +942,7 @@ dependencies = [
  "anyhow",
  "clap",
  "deb822-lossless",
- "debversion 0.5.5 (registry+https://github.com/rust-lang/crates.io-index)",
+ "debversion 0.5.5",
  "m_lexer",
  "maplit",
  "regex",
@@ -958,6 +958,18 @@ dependencies = [
 [[package]]
 name = "debversion"
 version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bafa591c799e23dd22ac6cae679c5c53b9d3f4a0de76290ea5cd079fd3ed1086"
+dependencies = [
+ "chrono",
+ "lazy-regex",
+ "num-bigint",
+ "serde",
+]
+
+[[package]]
+name = "debversion"
+version = "0.5.6"
 dependencies = [
  "chrono",
  "jiff 0.2.46",
@@ -966,18 +978,6 @@ dependencies = [
  "pyo3",
  "serde",
  "sqlx",
-]
-
-[[package]]
-name = "debversion"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bafa591c799e23dd22ac6cae679c5c53b9d3f4a0de76290ea5cd079fd3ed1086"
-dependencies = [
- "chrono",
- "lazy-regex",
- "num-bigint",
- "serde",
 ]
 
 [[package]]
@@ -2151,7 +2151,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "36f564da4e22ad3eca8214e4f22611de251d0fa335a09514057598547f8e1552"
 dependencies = [
  "chrono",
- "debversion 0.5.5 (registry+https://github.com/rust-lang/crates.io-index)",
+ "debversion 0.5.5",
  "form_urlencoded",
  "keyring",
  "lazy_static",
