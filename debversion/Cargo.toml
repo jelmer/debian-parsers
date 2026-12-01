@@ -1,6 +1,6 @@
 [package]
 name = "debversion"
-version = "0.5.5"
+version = "0.5.6"
 edition = "2021"
 authors = ["Jelmer Vernooĳ <jelmer@debian.org>"]
 license = "Apache-2.0"
@@ -12,13 +12,16 @@ homepage = "https://github.com/jelmer/debversion-rs"
 categories = ["parser-implementations"]
 
 [features]
-default = []
+default = ["chrono"]
+chrono = ["dep:chrono"]
 sqlx = ["sqlx/postgres"]
 python-debian = ["dep:pyo3"]
 serde = ["dep:serde"]
+jiff = ["dep:jiff"]
 
 [dependencies]
-chrono = { version = "0.4.38", default-features = false, features = ["alloc"] }
+chrono = { version = "0.4.38", default-features = false, features = ["alloc"], optional = true }
+jiff = { version = "0.2.35", default-features = false, features = ["alloc"], optional = true }
 lazy-regex = "3"
 num-bigint = "0.4.6"
 

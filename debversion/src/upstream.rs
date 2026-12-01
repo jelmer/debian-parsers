@@ -52,13 +52,25 @@ pub fn add_dfsg_suffix(upstream_version: &str, old_upstream_version: Option<&str
     format!("{}{}", upstream_version, style)
 }
 
+/// Snapshot date backed by Chrono when the `chrono` feature is enabled.
+#[cfg(feature = "chrono")]
+pub type SnapshotDate = chrono::NaiveDate;
+
+/// Snapshot date backed by Jiff when only the `jiff` date feature is enabled.
+#[cfg(all(not(feature = "chrono"), feature = "jiff"))]
+pub type SnapshotDate = jiff::civil::Date;
+
+/// Snapshot date in `YYYYMMDD` form when neither date feature is enabled.
+#[cfg(not(any(feature = "chrono", feature = "jiff")))]
+pub type SnapshotDate = String;
+
 #[derive(Debug, Clone, PartialEq)]
 /// VCS snapshot information.
 pub enum VcsSnapshot {
     /// Git snapshot information.
     Git {
         /// Date of the snapshot.
-        date: Option<chrono::NaiveDate>,
+        date: Option<SnapshotDate>,
 
         /// SHA of the snapshot, usually the first 7 characters.
         sha: Option<String>,
@@ -78,7 +90,92 @@ pub enum VcsSnapshot {
     },
 }
 
+/// Format used for snapshot dates in version strings.
+#[cfg(any(feature = "chrono", feature = "jiff"))]
+const SNAPSHOT_DATE_FORMAT: &str = "%Y%m%d";
+
+/// Render a snapshot date in `YYYYMMDD` form.
+#[cfg(feature = "chrono")]
+fn format_snapshot_date(date: &SnapshotDate) -> String {
+    date.format(SNAPSHOT_DATE_FORMAT).to_string()
+}
+
+#[cfg(all(not(feature = "chrono"), feature = "jiff"))]
+fn format_snapshot_date(date: &SnapshotDate) -> String {
+    date.strftime(SNAPSHOT_DATE_FORMAT).to_string()
+}
+
+#[cfg(not(any(feature = "chrono", feature = "jiff")))]
+fn format_snapshot_date(date: &SnapshotDate) -> String {
+    date.clone()
+}
+
+/// Parse a `YYYYMMDD` snapshot date.
+#[cfg(feature = "chrono")]
+fn parse_snapshot_date(s: &str) -> Option<SnapshotDate> {
+    chrono::NaiveDate::parse_from_str(s, SNAPSHOT_DATE_FORMAT).ok()
+}
+
+#[cfg(all(not(feature = "chrono"), feature = "jiff"))]
+fn parse_snapshot_date(s: &str) -> Option<SnapshotDate> {
+    jiff::civil::Date::strptime(SNAPSHOT_DATE_FORMAT, s).ok()
+}
+
+#[cfg(not(any(feature = "chrono", feature = "jiff")))]
+fn parse_snapshot_date(s: &str) -> Option<SnapshotDate> {
+    let year: u32 = s.get(..4)?.parse().ok()?;
+    let month: u32 = s.get(4..6)?.parse().ok()?;
+    let day: u32 = s.get(6..)?.parse().ok()?;
+    let days_in_month = match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        _ => return None,
+    };
+    (1..=days_in_month).contains(&day).then(|| s.to_owned())
+}
+
 impl VcsSnapshot {
+    /// The date of a git snapshot in `YYYYMMDD` form, if any.
+    pub fn date_str(&self) -> Option<String> {
+        match self {
+            VcsSnapshot::Git { date, .. } => date.as_ref().map(format_snapshot_date),
+            _ => None,
+        }
+    }
+
+    /// The date of a git snapshot as a [`jiff::civil::Date`].
+    ///
+    /// Returns `None` if this is not a git snapshot, if it carries no date, or if the
+    /// date is not a valid `YYYYMMDD` string.
+    #[cfg(feature = "jiff")]
+    pub fn date_jiff(&self) -> Option<jiff::civil::Date> {
+        jiff::civil::Date::strptime(SNAPSHOT_DATE_FORMAT, self.date_str()?.as_str()).ok()
+    }
+
+    /// Build a git snapshot from a [`jiff::civil::Date`].
+    ///
+    /// The `date` field is typed by whichever backend is enabled, so this constructor
+    /// exists to build a snapshot from a jiff date regardless of that choice.
+    #[cfg(feature = "jiff")]
+    pub fn git_from_jiff(
+        date: Option<jiff::civil::Date>,
+        sha: Option<String>,
+        snapshot: Option<usize>,
+    ) -> Self {
+        VcsSnapshot::Git {
+            #[cfg(feature = "chrono")]
+            date: date.and_then(|d| {
+                parse_snapshot_date(d.strftime(SNAPSHOT_DATE_FORMAT).to_string().as_str())
+            }),
+            #[cfg(not(feature = "chrono"))]
+            date,
+            sha,
+            snapshot,
+        }
+    }
+
     /// Convert the VCS snapshot information to a suffix.
     fn to_suffix(&self) -> String {
         match self {
@@ -86,24 +183,27 @@ impl VcsSnapshot {
                 date,
                 sha,
                 snapshot,
-            } => match (sha.as_deref(), snapshot, date.as_ref()) {
-                (Some(sha), Some(snapshot), Some(date)) => {
-                    let gitid = &sha[..sha.len().min(7)];
-                    format!("git{}.{}.{}", date.format("%Y%m%d"), snapshot, gitid)
+            } => {
+                let date = date.as_ref().map(format_snapshot_date);
+                match (sha.as_deref(), snapshot, date.as_deref()) {
+                    (Some(sha), Some(snapshot), Some(date)) => {
+                        let gitid = &sha[..sha.len().min(7)];
+                        format!("git{}.{}.{}", date, snapshot, gitid)
+                    }
+                    (Some(sha), None, Some(date)) => {
+                        let gitid = &sha[..sha.len().min(7)];
+                        format!("git{}.{}", date, gitid)
+                    }
+                    (Some(sha), _, None) => {
+                        let gitid = &sha[..sha.len().min(7)];
+                        format!("git{}", gitid)
+                    }
+                    (None, _, Some(date)) => {
+                        format!("git{}", date)
+                    }
+                    (None, _, None) => "git".to_string(),
                 }
-                (Some(sha), None, Some(date)) => {
-                    let gitid = &sha[..sha.len().min(7)];
-                    format!("git{}.{}", date.format("%Y%m%d"), gitid)
-                }
-                (Some(sha), _, None) => {
-                    let gitid = &sha[..sha.len().min(7)];
-                    format!("git{}", gitid)
-                }
-                (None, _, Some(date)) => {
-                    format!("git{}", date.format("%Y%m%d"))
-                }
-                (None, _, None) => "git".to_string(),
-            },
+            }
             VcsSnapshot::Bzr { revno } => format!("bzr{}", revno),
             VcsSnapshot::Svn { revno } => format!("svn{}", revno),
         }
@@ -153,12 +253,12 @@ impl From<Direction> for &str {
 /// use debversion::upstream::{get_revision, Direction, VcsSnapshot};
 /// assert_eq!(get_revision("1.2.3+bzr123"), ("1.2.3", Some((Direction::After, VcsSnapshot::Bzr
 /// { revno: "123".to_string() }))));
-/// assert_eq!(get_revision("1.2.3+git20210101.abcdefa"), ("1.2.3",
-/// Some((Direction::After, VcsSnapshot::Git { date: Some(chrono::NaiveDate::from_ymd_opt(2021, 1,
-/// 1).unwrap()), sha: Some("abcdefa".to_string()), snapshot: None }))));
-/// assert_eq!(get_revision("1.2.3+git20210101.1.abcdefa"), ("1.2.3",
-/// Some((Direction::After, VcsSnapshot::Git { date: Some(chrono::NaiveDate::from_ymd_opt(2021, 1,
-/// 1).unwrap()), sha: Some("abcdefa".to_string()), snapshot: Some(1) }))));
+/// let (base, revision) = get_revision("1.2.3+git20210101.1.abcdefa");
+/// let (direction, snapshot) = revision.unwrap();
+/// assert_eq!(base, "1.2.3");
+/// assert_eq!(direction, Direction::After);
+/// assert_eq!(snapshot.date_str().as_deref(), Some("20210101"));
+/// assert!(matches!(snapshot, VcsSnapshot::Git { snapshot: Some(1), .. }));
 /// assert_eq!(get_revision("1.2.3+svn123"), ("1.2.3", Some((Direction::After,
 /// VcsSnapshot::Svn { revno: 123 }))));
 /// ```
@@ -183,7 +283,7 @@ pub fn get_revision(version_string: &str) -> (&str, Option<(Direction, VcsSnapsh
             Some((
                 s.into(),
                 VcsSnapshot::Git {
-                    date: chrono::NaiveDate::parse_from_str(d, "%Y%m%d").ok(),
+                    date: parse_snapshot_date(d),
                     sha: Some(i.to_string()),
                     snapshot: None,
                 },
@@ -198,7 +298,7 @@ pub fn get_revision(version_string: &str) -> (&str, Option<(Direction, VcsSnapsh
             Some((
                 s.into(),
                 VcsSnapshot::Git {
-                    date: chrono::NaiveDate::parse_from_str(d, "%Y%m%d").ok(),
+                    date: parse_snapshot_date(d),
                     sha: Some(i.to_string()),
                     snapshot: r.parse().ok(),
                 },
@@ -230,14 +330,14 @@ pub fn get_revision(version_string: &str) -> (&str, Option<(Direction, VcsSnapsh
 ///
 /// # Example
 /// ```
-/// use debversion::upstream::{upstream_version_add_revision, VcsSnapshot};
+/// use debversion::upstream::{get_revision, upstream_version_add_revision, VcsSnapshot};
 /// assert_eq!(upstream_version_add_revision("1.2.3", VcsSnapshot::Bzr { revno:
 /// "123".to_string() }, None), "1.2.3+bzr123");
 /// assert_eq!(upstream_version_add_revision("1.2.3+bzr123", VcsSnapshot::Bzr { revno:
 /// "124".to_string() }, None), "1.2.3+bzr124");
-/// assert_eq!(upstream_version_add_revision("1.2.3", VcsSnapshot::Git { date:
-/// Some(chrono::NaiveDate::from_ymd_opt(2021, 1, 1).unwrap()), sha: None, snapshot: None }, None),
-/// "1.2.3+git20210101");
+/// let (_, revision) = get_revision("1.2.3+git20210101.abcdefa");
+/// assert_eq!(upstream_version_add_revision("2.0", revision.unwrap().1, None),
+/// "2.0+git20210101.abcdefa");
 /// assert_eq!(upstream_version_add_revision("1.2.3+git20210101.abcdefa",
 /// VcsSnapshot::Git { date: None, sha: Some("abcdefa".to_string()), snapshot: None }, None),
 /// "1.2.3+gitabcdefa");
@@ -291,6 +391,11 @@ pub fn upstream_version_add_revision(
 
 #[cfg(test)]
 mod tests {
+    /// Build a snapshot date, so the tests below don't name the date type directly.
+    fn date(year: i32, month: u32, day: u32) -> super::SnapshotDate {
+        super::parse_snapshot_date(&format!("{year:04}{month:02}{day:02}")).unwrap()
+    }
+
     #[test]
     fn test_strip_dfsg_suffix() {
         assert_eq!(super::strip_dfsg_suffix("1.2.3+dfsg1"), Some("1.2.3"));
@@ -326,7 +431,7 @@ mod tests {
         assert_eq!(
             "git20210101",
             super::VcsSnapshot::Git {
-                date: Some(chrono::NaiveDate::from_ymd_opt(2021, 1, 1).unwrap()),
+                date: Some(date(2021, 1, 1)),
                 sha: None,
                 snapshot: None,
             }
@@ -344,7 +449,7 @@ mod tests {
         assert_eq!(
             "git20210101.abcdefa",
             super::VcsSnapshot::Git {
-                date: Some(chrono::NaiveDate::from_ymd_opt(2021, 1, 1).unwrap()),
+                date: Some(date(2021, 1, 1)),
                 sha: Some("abcdefa".to_string()),
                 snapshot: None,
             }
@@ -353,7 +458,7 @@ mod tests {
         assert_eq!(
             "git20210101.1.abcdefa",
             super::VcsSnapshot::Git {
-                date: Some(chrono::NaiveDate::from_ymd_opt(2021, 1, 1).unwrap()),
+                date: Some(date(2021, 1, 1)),
                 sha: Some("abcdefa".to_string()),
                 snapshot: Some(1),
             }
@@ -404,7 +509,7 @@ mod tests {
             super::upstream_version_add_revision(
                 "1.2.3",
                 super::VcsSnapshot::Git {
-                    date: Some(chrono::NaiveDate::from_ymd_opt(2021, 1, 1).unwrap()),
+                    date: Some(date(2021, 1, 1)),
                     sha: None,
                     snapshot: None,
                 },
@@ -417,7 +522,7 @@ mod tests {
     fn test_upstream_version_add_existing_suffix_git() {
         assert_eq!(
             super::VcsSnapshot::Git {
-                date: Some(chrono::NaiveDate::from_ymd_opt(2021, 1, 1).unwrap()),
+                date: Some(date(2021, 1, 1)),
                 sha: Some("abcdefa".to_string()),
                 snapshot: None,
             },
@@ -476,7 +581,7 @@ mod tests {
         let result = super::upstream_version_add_revision(
             "1.2.3+git20210101.1.abcdefa",
             super::VcsSnapshot::Git {
-                date: Some(chrono::NaiveDate::from_ymd_opt(2021, 1, 1).unwrap()),
+                date: Some(date(2021, 1, 1)),
                 sha: Some("bcdefgh".to_string()),
                 snapshot: None,
             },
@@ -489,7 +594,7 @@ mod tests {
         let result2 = super::upstream_version_add_revision(
             "1.2.3+git20210101.5.abcdefa",
             super::VcsSnapshot::Git {
-                date: Some(chrono::NaiveDate::from_ymd_opt(2021, 1, 2).unwrap()),
+                date: Some(date(2021, 1, 2)),
                 sha: Some("bcdefgh".to_string()),
                 snapshot: None,
             },
@@ -501,7 +606,7 @@ mod tests {
         let result3 = super::upstream_version_add_revision(
             "1.2.3+git20210101.1.abcdefa",
             super::VcsSnapshot::Git {
-                date: Some(chrono::NaiveDate::from_ymd_opt(2021, 1, 1).unwrap()),
+                date: Some(date(2021, 1, 1)),
                 sha: Some("abcdefa".to_string()),
                 snapshot: None,
             },
@@ -514,12 +619,58 @@ mod tests {
         let result4 = super::upstream_version_add_revision(
             "1.2.3+git20210101.3.abcdefa",
             super::VcsSnapshot::Git {
-                date: Some(chrono::NaiveDate::from_ymd_opt(2021, 1, 3).unwrap()),
+                date: Some(date(2021, 1, 3)),
                 sha: Some("bcdefgh".to_string()),
                 snapshot: None,
             },
             None,
         );
         assert_eq!("1.2.3+git20210103.1.bcdefgh", result4);
+    }
+
+    #[test]
+    fn test_snapshot_date_str() {
+        let (_, rev) = super::get_revision("1.2.3+git20210101.abcdefa");
+        assert_eq!(Some("20210101".to_string()), rev.unwrap().1.date_str());
+
+        assert_eq!(None, super::VcsSnapshot::Svn { revno: 123 }.date_str());
+    }
+
+    #[test]
+    fn test_snapshot_leap_day() {
+        let (_, leap_year) = super::get_revision("1.2.3+git20240229.abcdefa");
+        assert_eq!(leap_year.unwrap().1.date_str().as_deref(), Some("20240229"));
+
+        let (_, common_year) = super::get_revision("1.2.3+git20230229.abcdefa");
+        assert_eq!(common_year.unwrap().1.date_str(), None);
+    }
+
+    #[test]
+    #[cfg(feature = "jiff")]
+    fn test_snapshot_date_jiff() {
+        let (_, rev) = super::get_revision("1.2.3+git20210101.abcdefa");
+        assert_eq!(
+            Some(jiff::civil::date(2021, 1, 1)),
+            rev.unwrap().1.date_jiff()
+        );
+
+        assert_eq!(None, super::VcsSnapshot::Svn { revno: 123 }.date_jiff());
+    }
+
+    /// The `date` field is typed by whichever backend is enabled, so building a
+    /// snapshot from a jiff date must work even when chrono owns the field.
+    #[test]
+    #[cfg(feature = "jiff")]
+    fn test_snapshot_git_from_jiff() {
+        let snapshot = super::VcsSnapshot::git_from_jiff(
+            Some(jiff::civil::date(2021, 1, 1)),
+            Some("abcdefa".to_string()),
+            None,
+        );
+        assert_eq!(Some("20210101".to_string()), snapshot.date_str());
+        assert_eq!(Some(jiff::civil::date(2021, 1, 1)), snapshot.date_jiff());
+
+        let undated = super::VcsSnapshot::git_from_jiff(None, Some("abcdefa".to_string()), None);
+        assert_eq!(None, undated.date_str());
     }
 }
