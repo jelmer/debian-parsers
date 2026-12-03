@@ -633,6 +633,9 @@ fn parse(text: &str) -> Parse<ChangeLog> {
                         self.bump();
                         self.builder.finish_node();
                     }
+                    Some((INDENT, _)) if self.line_is_blank() => {
+                        self.parse_blank_line();
+                    }
                     // details
                     Some((INDENT, "  ")) => {
                         self.parse_entry_detail();
@@ -646,6 +649,30 @@ fn parse(text: &str) -> Parse<ChangeLog> {
                 }
             }
 
+            self.builder.finish_node();
+        }
+
+        /// Whether the next unconsumed line holds only spaces and tabs.
+        fn line_is_blank(&self) -> bool {
+            for (kind, text) in self.tokens.iter().rev() {
+                match kind {
+                    NEWLINE => return true,
+                    INDENT | WHITESPACE | DETAIL if text.chars().all(|c| c == ' ' || c == '\t') => {
+                    }
+                    _ => return false,
+                }
+            }
+            true
+        }
+
+        fn parse_blank_line(&mut self) {
+            self.builder.start_node(EMPTY_LINE.into());
+            while let Some(kind) = self.current() {
+                self.bump();
+                if kind == NEWLINE {
+                    break;
+                }
+            }
             self.builder.finish_node();
         }
 
@@ -735,6 +762,9 @@ fn parse(text: &str) -> Parse<ChangeLog> {
                     }
                     Some(COMMENT) => {
                         self.bump();
+                    }
+                    Some(INDENT) if self.line_is_blank() => {
+                        self.parse_blank_line();
                     }
                     Some(IDENTIFIER) if self.line_starts_old_header() => {
                         // Old-style changelog entries (pre-1.0 format) make up
@@ -4735,6 +4765,55 @@ bar (2.0-1) unstable; urgency=low
     }
 
     #[test]
+    fn test_parse_whitespace_only_lines() {
+        // A line of only spaces or tabs is an empty line, wherever it is.
+        let input = concat!(
+            "foo (2.0-1) unstable; urgency=low\n",
+            " \n",
+            "  * New upstream release\n",
+            "  \n",
+            "    \n",
+            " -- Alice <alice@example.com>  Fri, 02 Jan 2009 01:21:09 +0100\n",
+            "     \n",
+            "foo (1.0-1) unstable; urgency=low\n",
+            "\t\n",
+            "  * Initial release\n",
+            "\n",
+            " -- Bob <bob@example.com>  Sat, 15 Nov 2008 12:52:28 +0000\n",
+            " \t \n",
+        );
+        let parsed = ChangeLog::parse(input);
+        assert_eq!(parsed.errors(), Vec::<&str>::new());
+
+        let changelog: ChangeLog = parsed.tree();
+        assert_eq!(changelog.to_string(), input);
+        let entries: Vec<_> = changelog.iter().collect();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].version(), Some("2.0-1".parse().unwrap()));
+        assert_eq!(entries[0].maintainer(), Some("Alice".to_string()));
+        assert_eq!(
+            entries[0].change_lines().collect::<Vec<_>>(),
+            vec!["* New upstream release".to_string()]
+        );
+        assert_eq!(entries[1].version(), Some("1.0-1".parse().unwrap()));
+        assert_eq!(entries[1].maintainer(), Some("Bob".to_string()));
+        assert_eq!(
+            entries[1].change_lines().collect::<Vec<_>>(),
+            vec!["* Initial release".to_string()]
+        );
+        let empty_lines: Vec<_> = changelog
+            .syntax()
+            .descendants()
+            .filter(|n| n.kind() == EMPTY_LINE)
+            .map(|n| n.text().to_string())
+            .collect();
+        assert_eq!(
+            empty_lines,
+            vec![" \n", "  \n", "    \n", "     \n", "\t\n", "\n", " \t \n"]
+        );
+    }
+
+    #[test]
     fn test_parse_middle_entry_missing_footer() {
         // Three entries, middle one missing footer
         let changelog: ChangeLog = r#"foo (3.0-1) unstable; urgency=low
@@ -4952,7 +5031,7 @@ baz (1.0-1) unstable; urgency=low
             " -- Jérémy Lal <kapouer@melix.org>  Thu, 07 Mar 2024 13:42:35 +0100\n",
         );
         let parsed = ChangeLog::parse(input);
-        assert!(!parsed.errors().is_empty());
+        assert_eq!(parsed.errors(), Vec::<&str>::new());
         let changelog: ChangeLog = parsed.tree();
 
         let entries: Vec<_> = changelog.iter().collect();
