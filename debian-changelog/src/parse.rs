@@ -1137,7 +1137,9 @@ impl EntryBuilder {
             builder.token(VERSION.into(), format!("({})", version).as_str());
         }
         if let Some(distributions) = self.distributions.as_ref() {
-            builder.token(WHITESPACE.into(), " ");
+            if self.package.is_some() || self.version.is_some() {
+                builder.token(WHITESPACE.into(), " ");
+            }
             builder.start_node(DISTRIBUTIONS.into());
             let mut it = distributions.iter().peekable();
             while it.peek().is_some() {
@@ -1401,8 +1403,9 @@ impl ChangeLog {
     }
 
     fn first_valid_entry(&self) -> Option<Entry> {
+        // A line that is not a header parses as an entry with no version
         self.iter().find(|entry| {
-            entry.package().is_some() && entry.header().is_some() && entry.footer().is_some()
+            entry.header().is_some() && (entry.package().is_none() || entry.try_version().is_some())
         })
     }
 
@@ -1448,6 +1451,9 @@ impl ChangeLog {
     /// the entry. If the previous change was attributed to another author,
     /// a new section line ("[ Author Name ]") will be added as well.
     ///
+    /// If the changelog has no entries, the new entry has no package or
+    /// version. Callers must set them before serializing the changelog.
+    ///
     /// # Arguments
     /// * `change` - The change to add, e.g. &["* Fix a bug"]
     /// * `author` - The author of the change, e.g. ("John Doe", "john@example")
@@ -1470,7 +1476,7 @@ impl ChangeLog {
                 // TODO: set urgency to std::cmp::max(entry.urgency(), urgency)
                 Ok(entry)
             }
-            Some(_entry) => {
+            _ => {
                 // Create new entry
                 let mut builder = self.new_entry();
                 builder = builder.maintainer(author);
@@ -1484,9 +1490,6 @@ impl ChangeLog {
                     builder = builder.change_line(change.to_string());
                 }
                 Ok(builder.finish())
-            }
-            None => {
-                panic!("No existing entries found in changelog");
             }
         }
     }
@@ -1800,17 +1803,24 @@ impl EntryHeader {
                 token.index()..token.index() + 1,
                 vec![GreenToken::new(VERSION.into(), &format!("({})", version)).into()],
             )
-        } else {
-            let index = self
-                .0
-                .children_with_tokens()
-                .position(|it| it.kind() == IDENTIFIER)
-                .unwrap_or(0);
+        } else if let Some(index) = self
+            .0
+            .children_with_tokens()
+            .position(|it| it.kind() == IDENTIFIER)
+        {
             (
                 index + 1..index + 1,
                 vec![
                     GreenToken::new(WHITESPACE.into(), " ").into(),
                     GreenToken::new(VERSION.into(), &format!("({})", version)).into(),
+                ],
+            )
+        } else {
+            (
+                0..0,
+                vec![
+                    GreenToken::new(VERSION.into(), &format!("({})", version)).into(),
+                    GreenToken::new(WHITESPACE.into(), " ").into(),
                 ],
             )
         };
@@ -3360,6 +3370,61 @@ bar (1.0-1) unstable; urgency=low (HIGH for new source format)
 
     #[cfg(test)]
     mod auto_add_change_tests {
+        #[test]
+        fn test_empty() {
+            for version_first in [false, true] {
+                let mut cl = super::ChangeLog::new();
+                for change in ["* First change.", "* Second change."] {
+                    cl.try_auto_add_change(
+                        &[change],
+                        ("Joe Example".to_string(), "joe@example.com".to_string()),
+                        Some("Mon, 04 Sep 2023 18:13:45 -0500"),
+                        None,
+                    )
+                    .unwrap();
+                }
+                let mut entry = cl.iter().next().unwrap();
+                if version_first {
+                    entry.set_version(&"1.0-1".parse().unwrap());
+                }
+                entry.set_package("foo".into());
+                if !version_first {
+                    entry.set_version(&"1.0-1".parse().unwrap());
+                }
+
+                assert_eq!(
+                    cl.to_string(),
+                    r#"foo (1.0-1) UNRELEASED; urgency=medium
+
+  * First change.
+  * Second change.
+
+ -- Joe Example <joe@example.com>  Mon, 04 Sep 2023 18:13:45 -0500
+"#
+                );
+            }
+        }
+
+        #[test]
+        fn test_no_trailer() {
+            let mut cl: super::ChangeLog =
+                "foo (1.0-1) UNRELEASED; urgency=medium\n\n  * First change.\n"
+                    .parse()
+                    .unwrap();
+            cl.try_auto_add_change(
+                &["* Second change."],
+                ("Joe Example".to_string(), "joe@example.com".to_string()),
+                None::<String>,
+                None,
+            )
+            .unwrap();
+
+            assert_eq!(
+                cl.to_string(),
+                "foo (1.0-1) UNRELEASED; urgency=medium\n\n  * First change.\n  * Second change.\n"
+            );
+        }
+
         #[test]
         fn test_unreleased_existing() {
             let text = r#"lintian-brush (0.35) unstable; urgency=medium
