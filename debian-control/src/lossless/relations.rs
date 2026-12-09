@@ -2048,7 +2048,7 @@ impl Entry {
             .0
             .siblings(Direction::Prev)
             .skip(1)
-            .any(|n| n.kind() == ENTRY);
+            .any(|n| n.kind() == ENTRY || n.kind() == SUBSTVAR);
         while let Some(n) = self.0.next_sibling_or_token() {
             if matches!(n.kind(), WHITESPACE | NEWLINE | COMMENT) {
                 n.detach();
@@ -3668,6 +3668,13 @@ mod tests {
         let removed = rels.remove_entry(0);
         assert_eq!(removed.to_string(), "python3-dulwich (>= 0.20.21)");
         assert_eq!(rels.to_string(), "python3-dulwich (<< 0.21)");
+    }
+
+    #[test]
+    fn test_remove_entry_after_substvar() {
+        let (mut rels, _) = Relations::parse_relaxed("${misc:Depends}, libc6", true);
+        rels.remove_entry(0);
+        assert_eq!(rels.to_string(), "${misc:Depends}");
     }
 
     #[test]
