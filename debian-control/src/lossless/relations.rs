@@ -3008,14 +3008,12 @@ impl Relation {
             }
         }
         // If this was the last relation in the entry, remove the entire entry
-        if let Some(mut parent) = self.0.parent().and_then(Entry::cast) {
+        let parent = self.0.parent().and_then(Entry::cast);
+        self.0.detach();
+        if let Some(mut parent) = parent {
             if parent.is_empty() {
                 parent.remove();
-            } else {
-                self.0.detach();
             }
-        } else {
-            self.0.detach();
         }
     }
 
@@ -4048,6 +4046,16 @@ mod tests {
         let mut rel = entry.relations().next().unwrap();
         rel.remove();
         assert_eq!(entry.to_string(), "");
+
+        for (input, idx, expected) in [
+            ("libc6, bar", 0, "bar"),
+            ("bar, libc6", 1, "bar"),
+            ("a, b, c", 1, "a, c"),
+        ] {
+            let relations: Relations = input.parse().unwrap();
+            relations.get_entry(idx).unwrap().remove_relation(0);
+            assert_eq!(relations.to_string(), expected);
+        }
     }
 
     #[test]
