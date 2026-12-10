@@ -914,7 +914,18 @@ impl Relations {
         let whitespace = self.detect_whitespace_pattern(default_sep.unwrap_or(" "));
         let is_append = self.entries().nth(idx).is_none();
 
-        // Strip trailing whitespace first
+        // Strip trailing whitespace first, but put trailing comments back at the end
+        let mut trailing = vec![];
+        let mut last = self.0.last_token();
+        while let Some(t) = last
+            .clone()
+            .filter(|t| matches!(t.kind(), WHITESPACE | NEWLINE | COMMENT))
+        {
+            last = t.prev_token();
+            trailing.insert(0, t);
+        }
+        let comment = trailing.iter().rposition(|t| t.kind() == COMMENT);
+        trailing.truncate(comment.filter(|_| last.is_some()).map_or(0, |i| i + 1));
         self.strip_trailing_whitespace();
 
         // Remember optional trailing comma
@@ -988,6 +999,17 @@ impl Relations {
                 self.0
                     .green()
                     .splice_children(position..position, new_children),
+            ),
+        );
+        let end = self.0.children_with_tokens().count();
+        self.0 = SyntaxNode::new_root_mut(
+            self.0.replace_with(
+                self.0.green().splice_children(
+                    end..end,
+                    trailing
+                        .iter()
+                        .map(|t| NodeOrToken::Token(t.green().to_owned())),
+                ),
             ),
         );
     }
@@ -5623,6 +5645,14 @@ Description: test
         let entries: Vec<_> = relations.entries().collect();
         assert_eq!(entries.len(), 3);
         assert_eq!(entries[2].to_string(), "libfoo-dev");
+
+        let input = "dh-python,\npython3-all-dev,\n#  commented-out,";
+        let mut relations: Relations = input.parse().unwrap();
+        relations.push("libfoo-dev".parse().unwrap());
+        assert_eq!(
+            relations.to_string(),
+            "dh-python,\npython3-all-dev,\nlibfoo-dev,\n#  commented-out,"
+        );
     }
 
     #[test]
