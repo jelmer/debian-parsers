@@ -725,12 +725,22 @@ impl Relations {
         entry
     }
 
-    /// Helper to collect all consecutive WHITESPACE/NEWLINE/COMMENT tokens starting from a node
+    /// Helper to collect the whitespace in the consecutive WHITESPACE/NEWLINE/COMMENT
+    /// tokens starting from a node. Comments and the whitespace before them are left
+    /// out, and so is the line break after a comment on its own line, so the result
+    /// can be reused as a separator.
     fn collect_whitespace(start: Option<NodeOrToken<SyntaxNode, SyntaxToken>>) -> String {
         let mut pattern = String::new();
         let mut current = start;
         while let Some(token) = current {
-            if matches!(token.kind(), WHITESPACE | NEWLINE | COMMENT) {
+            if token.kind() == COMMENT {
+                let own_line = pattern.rfind('\n').map(|i| i + 1);
+                pattern.truncate(own_line.unwrap_or(0));
+                current = token.next_sibling_or_token();
+                if own_line.is_some() && current.as_ref().map(|t| t.kind()) == Some(NEWLINE) {
+                    current = current.and_then(|t| t.next_sibling_or_token());
+                }
+            } else if matches!(token.kind(), WHITESPACE | NEWLINE) {
                 if let NodeOrToken::Token(t) = &token {
                     pattern.push_str(t.text());
                 }
@@ -807,12 +817,9 @@ impl Relations {
         for entry_node in self.entries() {
             let mut node = entry_node.0.next_sibling_or_token()?;
 
-            // Skip whitespace/comment tokens and collect their text
-            let mut before = String::new();
+            // Skip whitespace/comment tokens and collect the whitespace
+            let before = Self::collect_whitespace(Some(node.clone()));
             while matches!(node.kind(), WHITESPACE | NEWLINE | COMMENT) {
-                if let NodeOrToken::Token(t) = &node {
-                    before.push_str(t.text());
-                }
                 node = node.next_sibling_or_token()?;
             }
 
@@ -5623,6 +5630,54 @@ Description: test
         let entries: Vec<_> = relations.entries().collect();
         assert_eq!(entries.len(), 3);
         assert_eq!(entries[2].to_string(), "libfoo-dev");
+    }
+
+    #[test]
+    fn test_push_does_not_copy_comment() {
+        let input = "debhelper-compat (= 13),\n# needed for the docs\npython3-sphinx";
+        let mut relations: Relations = input.parse().unwrap();
+        relations.push("foo".parse().unwrap());
+        assert_eq!(
+            relations.to_string(),
+            "debhelper-compat (= 13),\n# needed for the docs\npython3-sphinx,\nfoo"
+        );
+    }
+
+    #[test]
+    fn test_push_after_inline_comment() {
+        let mut relations: Relations = "foo, # note\n bar".parse().unwrap();
+        relations.push("baz".parse().unwrap());
+        assert_eq!(relations.to_string(), "foo, # note\n bar,\n baz");
+    }
+
+    #[test]
+    fn test_odd_syntax_push_does_not_copy_comment() {
+        let input = "\n foo\n# needed for the docs\n , bar";
+        let mut relations: Relations = input.parse().unwrap();
+        relations.push("blah".parse().unwrap());
+        assert_eq!(
+            relations.to_string(),
+            "\n foo\n# needed for the docs\n , bar\n , blah"
+        );
+    }
+
+    #[test]
+    fn test_insert_does_not_copy_comment() {
+        let input = "debhelper-compat (= 13),\n# needed for the docs\npython3-sphinx";
+        let mut relations: Relations = input.parse().unwrap();
+        relations.insert(1, "foo".parse().unwrap());
+        assert_eq!(
+            relations
+                .to_string()
+                .matches("# needed for the docs")
+                .count(),
+            1
+        );
+        let entries: Vec<_> = relations.entries().map(|e| e.to_string()).collect();
+        assert_eq!(
+            entries,
+            vec!["debhelper-compat (= 13)", "foo", "python3-sphinx"]
+        );
     }
 
     #[test]
