@@ -1,22 +1,22 @@
 This crate provides a basic proc-macro for converting a Deb822Paragraph
 into a Rust struct and vice versa.
 
-You probably want to use the ``deb822_lossless`` crate instead,
+You probably want to use the ``deb822_fast`` crate instead,
 with the ``derive`` feature enabled.
 
 # Example
 
 ```rust
-use deb822_lossless::Deb822;
+use deb822_fast::{FromDeb822, FromDeb822Paragraph, Paragraph};
 
-#[derive(Deb822)]
+#[derive(FromDeb822)]
 struct Foo {
     field1: String,
     field2: Option<String>,
 }
 
-let paragraph: deb822::Deb822Paragraph = "field1: value1\nfield2: value2".parse().unwrap();
-let foo: Foo = paragraph.into();
+let paragraph: Paragraph = "field1: value1\nfield2: value2".parse().unwrap();
+let foo = Foo::from_paragraph(&paragraph).unwrap();
 ```
 
 # Field Formatting Attributes

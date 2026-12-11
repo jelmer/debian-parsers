@@ -7,15 +7,15 @@ while preserving the original contents byte-for-byte.
 Example:
 
 ```rust
-let wf = debian_watch::WatchFile::new(None);
+let wf = debian_watch::linebased::WatchFile::new(None);
 assert_eq!(wf.version(), debian_watch::DEFAULT_VERSION);
 assert_eq!("", wf.to_string());
 
-let wf = debian_watch::WatchFile::new(Some(4));
+let wf = debian_watch::linebased::WatchFile::new(Some(4));
 assert_eq!(wf.version(), 4);
 assert_eq!("version=4\n", wf.to_string());
 
-let wf: debian_watch::WatchFile = r#"version=4
+let wf: debian_watch::linebased::WatchFile = r#"version=4
 opts=foo=blah https://foo.com/bar .*/v?(\d\S+)\.tar\.gz
 "#.parse().unwrap();
 
