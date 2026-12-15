@@ -9,8 +9,9 @@ written back to disk.
 Example:
 
 ```rust
-let copyright: debian_copyright::Copyright = r#"\
-Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+use std::path::Path;
+
+let copyright: debian_copyright::lossless::Copyright = r#"Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: lintian-brush
 Upstream-Contact: Jelmer Vernooĳ <jelmer@debian.org>
 Source: https://salsa.debian.org/jelmer/lintian-brush
@@ -56,6 +57,6 @@ let header = copyright.header().unwrap();
 assert_eq!(
     "https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/",
     header.format_string().unwrap());
-assert_eq!("MIT", copyright.find_license_for_file("lintian_brush/systemd.py").unwrap().name());
-assert_eq!("GPL-2+", copyright.find_license_for_file("lintian_brush/__init__.py").unwrap().name());
+assert_eq!("MIT", copyright.find_license_for_file(Path::new("lintian_brush/systemd.py")).unwrap().name().unwrap());
+assert_eq!("GPL-2+", copyright.find_license_for_file(Path::new("lintian_brush/__init__.py")).unwrap().name().unwrap());
 ```

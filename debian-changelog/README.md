@@ -38,7 +38,7 @@ Or to update an existing changelog file:
 use std::io::Read;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let file = std::fs::File::open("debian/changelog")?;
+    let mut file = std::fs::File::open("debian/changelog")?;
     let mut contents = String::new();
     file.read_to_string(&mut contents)?;
     let mut changelog: debian_changelog::ChangeLog = contents.parse()?;
@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "Jelmer Vernooĳ".to_string(),
             "jelmer@debian.org".to_string(),
         ),
-        None,
+        None::<String>,
         None,
     )?;
     std::fs::write("debian/changelog", changelog.to_string())?;
