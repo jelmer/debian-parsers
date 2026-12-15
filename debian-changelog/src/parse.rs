@@ -1401,8 +1401,9 @@ impl ChangeLog {
     }
 
     fn first_valid_entry(&self) -> Option<Entry> {
+        // A line that is not a header parses as an entry with no version
         self.iter().find(|entry| {
-            entry.package().is_some() && entry.header().is_some() && entry.footer().is_some()
+            entry.package().is_some() && entry.header().is_some() && entry.try_version().is_some()
         })
     }
 
@@ -1455,6 +1456,10 @@ impl ChangeLog {
     /// # Errors
     ///
     /// Returns an error if text rewrapping fails.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the changelog has no entry with a package and a version.
     pub fn try_auto_add_change(
         &mut self,
         change: &[&str],
@@ -3360,6 +3365,25 @@ bar (1.0-1) unstable; urgency=low (HIGH for new source format)
 
     #[cfg(test)]
     mod auto_add_change_tests {
+        #[test]
+        fn test_no_trailer() {
+            let mut cl: super::ChangeLog =
+                "foo (1.0-1) UNRELEASED; urgency=medium\n\n  * First change.\n"
+                    .parse()
+                    .unwrap();
+            cl.try_auto_add_change(
+                &["* Second change."],
+                ("Joe Example".to_string(), "joe@example.com".to_string()),
+                None::<String>,
+                None,
+            )
+            .unwrap();
+            assert_eq!(
+                cl.to_string(),
+                "foo (1.0-1) UNRELEASED; urgency=medium\n\n  * First change.\n  * Second change.\n"
+            );
+        }
+
         #[test]
         fn test_unreleased_existing() {
             let text = r#"lintian-brush (0.35) unstable; urgency=medium
