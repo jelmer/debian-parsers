@@ -31,7 +31,7 @@ impl<'a> Lexer<'a> {
     }
 
     fn is_valid_identifier_char(c: char) -> bool {
-        c.is_ascii_alphanumeric() || c == '-' || c == '.'
+        c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == '+'
     }
 
     fn read_while<F>(&mut self, predicate: F) -> String
