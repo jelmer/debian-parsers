@@ -10,7 +10,7 @@ authors = ["Jelmer Vernooij <jelmer@jelmer.uk>"]
 
 [dependencies]
 chrono = { version = "0.4.44", optional = true }
-jiff = { version = "0.2.35", optional = true }
+jiff = { workspace = true, default-features = true, optional = true }
 debversion = { path = "../debversion", version = "0.5.6", default-features = false }
 lazy-regex = ">=3, <4"
 log = "0.4"

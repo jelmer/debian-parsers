@@ -21,3 +21,4 @@ homepage = "https://github.com/jelmer/debian-parsers"
 [workspace.dependencies]
 rowan = "0.16"
 pyo3 = ">=0.27, <0.31"
+jiff = { version = "1", default-features = false }

@@ -43,14 +43,14 @@ where
 }
 
 #[cfg(feature = "jiff")]
-impl IntoTimestamp for jiff::Zoned {
+impl IntoTimestamp for jiff::ZonedDateTime {
     fn into_timestamp(self) -> String {
         self.strftime(CHANGELOG_TIME_FORMAT).to_string()
     }
 }
 
 #[cfg(feature = "jiff")]
-impl IntoTimestamp for &jiff::Zoned {
+impl IntoTimestamp for &jiff::ZonedDateTime {
     fn into_timestamp(self) -> String {
         self.strftime(CHANGELOG_TIME_FORMAT).to_string()
     }
@@ -1432,7 +1432,7 @@ impl ChangeLog {
             #[cfg(feature = "chrono")]
             timestamp_string: Some(chrono::Utc::now().into_timestamp()),
             #[cfg(all(feature = "jiff", not(feature = "chrono")))]
-            timestamp_string: Some(jiff::Zoned::now().into_timestamp()),
+            timestamp_string: Some(jiff::ZonedDateTime::now().into_timestamp()),
             #[cfg(not(any(feature = "chrono", feature = "jiff")))]
             timestamp_string: None,
             change_lines: vec![],
@@ -2405,7 +2405,7 @@ impl Entry {
 
     /// Set the datetime of the entry, from a jiff timestamp.
     #[cfg(feature = "jiff")]
-    pub fn set_datetime_jiff(&mut self, datetime: &jiff::Zoned) {
+    pub fn set_datetime_jiff(&mut self, datetime: &jiff::ZonedDateTime) {
         self.set_timestamp(datetime.strftime(CHANGELOG_TIME_FORMAT).to_string());
     }
 
@@ -2413,7 +2413,7 @@ impl Entry {
     ///
     /// Returns `None` if the entry has no timestamp, or if it cannot be parsed.
     #[cfg(feature = "jiff")]
-    pub fn datetime_jiff(&self) -> Option<jiff::Zoned> {
+    pub fn datetime_jiff(&self) -> Option<jiff::ZonedDateTime> {
         self.timestamp()
             .and_then(|ts| parse_time_string_jiff(&ts).ok())
     }
@@ -2952,19 +2952,19 @@ fn parse_time_string(time_str: &str) -> Result<DateTime<FixedOffset>, chrono::Pa
 }
 
 #[cfg(feature = "jiff")]
-fn parse_time_string_jiff(time_str: &str) -> Result<jiff::Zoned, jiff::Error> {
+fn parse_time_string_jiff(time_str: &str) -> Result<jiff::ZonedDateTime, jiff::Error> {
     // As above: prefer a strict parse, but fall back to skipping the day name so that
     // changelogs with an incorrect day-of-week still parse.
-    if let Ok(zdt) =
-        jiff::fmt::strtime::parse(CHANGELOG_TIME_FORMAT, time_str).and_then(|tm| tm.to_zoned())
+    if let Ok(zdt) = jiff::fmt::strtime::parse(CHANGELOG_TIME_FORMAT, time_str)
+        .and_then(|tm| tm.to_zoned_datetime())
     {
         return Ok(zdt);
     }
 
     if let Some((_, after_comma)) = time_str.split_once(", ") {
-        jiff::fmt::strtime::parse("%d %b %Y %H:%M:%S %z", after_comma)?.to_zoned()
+        jiff::fmt::strtime::parse("%d %b %Y %H:%M:%S %z", after_comma)?.to_zoned_datetime()
     } else {
-        jiff::fmt::strtime::parse(CHANGELOG_TIME_FORMAT, time_str)?.to_zoned()
+        jiff::fmt::strtime::parse(CHANGELOG_TIME_FORMAT, time_str)?.to_zoned_datetime()
     }
 }
 

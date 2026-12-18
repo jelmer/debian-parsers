@@ -1134,7 +1134,7 @@ impl Release {
     /// Get the date of the release, as a jiff timestamp
     ///
     /// Returns `None` if the field is absent or is not a valid RFC 2822 date.
-    pub fn date_jiff(&self) -> Option<jiff::Zoned> {
+    pub fn date_jiff(&self) -> Option<jiff::ZonedDateTime> {
         self.0
             .get("Date")
             .as_deref()
@@ -1145,7 +1145,7 @@ impl Release {
     /// Set the date of the release, from a jiff timestamp
     ///
     /// Returns an error if the year cannot be represented in RFC 2822.
-    pub fn set_date_jiff(&mut self, date: &jiff::Zoned) -> Result<(), jiff::Error> {
+    pub fn set_date_jiff(&mut self, date: &jiff::ZonedDateTime) -> Result<(), jiff::Error> {
         self.0
             .set("Date", jiff::fmt::rfc2822::to_string(date)?.as_str());
         Ok(())
@@ -1155,7 +1155,7 @@ impl Release {
     /// Get the date until the release is valid, as a jiff timestamp
     ///
     /// Returns `None` if the field is absent or is not a valid RFC 2822 date.
-    pub fn valid_until_jiff(&self) -> Option<jiff::Zoned> {
+    pub fn valid_until_jiff(&self) -> Option<jiff::ZonedDateTime> {
         self.0
             .get("Valid-Until")
             .as_deref()
@@ -1166,7 +1166,7 @@ impl Release {
     /// Set the date until the release is valid, from a jiff timestamp
     ///
     /// Returns an error if the year cannot be represented in RFC 2822.
-    pub fn set_valid_until_jiff(&mut self, date: &jiff::Zoned) -> Result<(), jiff::Error> {
+    pub fn set_valid_until_jiff(&mut self, date: &jiff::ZonedDateTime) -> Result<(), jiff::Error> {
         self.0
             .set("Valid-Until", jiff::fmt::rfc2822::to_string(date)?.as_str());
         Ok(())

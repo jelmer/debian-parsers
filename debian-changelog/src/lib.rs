@@ -1032,7 +1032,7 @@ pub fn release(
             }
             #[cfg(all(feature = "jiff", not(feature = "chrono")))]
             {
-                jiff::Zoned::now().into_timestamp()
+                jiff::ZonedDateTime::now().into_timestamp()
             }
             #[cfg(not(any(feature = "chrono", feature = "jiff")))]
             {
