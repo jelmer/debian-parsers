@@ -848,14 +848,22 @@ impl Relations {
         }
 
         if num_entries == 1 {
-            // Single entry - honour whatever follows the comma, including an
-            // empty pattern (source has no whitespace after the comma).
-            if let Some(node) = entries[0].0.next_sibling_or_token() {
-                if node.kind() == COMMA {
-                    return Self::collect_whitespace(node.next_sibling_or_token());
+            // Single entry - use the text after its comma, unless the comma is trailing
+            if let Some(comma) = entries[0].0.next_sibling_or_token() {
+                if comma.kind() == COMMA {
+                    let mut next = comma.next_sibling_or_token();
+                    while let Some(n) = next
+                        .as_ref()
+                        .filter(|n| matches!(n.kind(), WHITESPACE | NEWLINE | COMMENT))
+                    {
+                        next = n.next_sibling_or_token();
+                    }
+                    if next.is_some() {
+                        return Self::collect_whitespace(comma.next_sibling_or_token());
+                    }
                 }
             }
-            return default.to_string(); // No comma found, fall back to default
+            return default.to_string();
         }
 
         // Count whitespace patterns after commas (excluding the last entry)
@@ -4760,6 +4768,14 @@ Description: test
             relations.to_string(),
             "debhelper-compat (= 12), python3-dulwich"
         );
+
+        let mut relations: Relations = "\n m4,".parse().unwrap();
+        relations.add_dependency("debhelper-compat (= 13)".parse().unwrap(), None);
+        assert_eq!(relations.to_string(), "\n debhelper-compat (= 13), m4,");
+
+        let mut relations: Relations = "m4,".parse().unwrap();
+        relations.add_dependency("debhelper-compat (= 13)".parse().unwrap(), None);
+        assert_eq!(relations.to_string(), "debhelper-compat (= 13), m4,");
     }
 
     #[test]
