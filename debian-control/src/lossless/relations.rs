@@ -2164,13 +2164,14 @@ impl Entry {
 
     /// Check if this entry (OR-group) is implied by another entry.
     ///
-    /// An entry is implied by another if any of the relations in this entry
-    /// is implied by any relation in the outer entry. This follows the semantics
-    /// of OR-groups in Debian dependencies.
+    /// An entry is implied by another if whatever satisfies the outer entry
+    /// also satisfies this one: every alternative of the outer entry has to
+    /// imply one of the alternatives of this entry.
     ///
     /// For example:
-    /// - `pkg >= 1.0` is implied by `pkg >= 1.5 | libc6` (first relation matches)
     /// - `pkg1 | pkg2` is implied by `pkg1` (pkg1 satisfies the requirement)
+    /// - `pkg >= 1.0` is not implied by `pkg >= 1.5 | libc6`, since libc6
+    ///   alone satisfies the latter
     ///
     /// # Arguments
     /// * `outer` - The outer entry that may imply this entry
@@ -2182,9 +2183,10 @@ impl Entry {
     /// ```
     /// use debian_control::lossless::relations::Entry;
     ///
-    /// let inner: Entry = "pkg (>= 1.0)".parse().unwrap();
-    /// let outer: Entry = "pkg (>= 1.5) | libc6".parse().unwrap();
+    /// let inner: Entry = "pkg (>= 1.0) | libc6".parse().unwrap();
+    /// let outer: Entry = "pkg (>= 1.5)".parse().unwrap();
     /// assert!(inner.is_implied_by(&outer));
+    /// assert!(!outer.is_implied_by(&inner));
     /// ```
     pub fn is_implied_by(&self, outer: &Entry) -> bool {
         // If entries are identical, they imply each other
@@ -2192,16 +2194,12 @@ impl Entry {
             return true;
         }
 
-        // Check if any relation in inner is implied by any relation in outer
-        for inner_rel in self.relations() {
-            for outer_rel in outer.relations() {
-                if inner_rel.is_implied_by(&outer_rel) {
-                    return true;
-                }
-            }
-        }
-
-        false
+        let mut outer_relations = outer.relations().peekable();
+        outer_relations.peek().is_some()
+            && outer_relations.all(|outer_rel| {
+                self.relations()
+                    .any(|inner_rel| inner_rel.is_implied_by(&outer_rel))
+            })
     }
 }
 
@@ -5325,10 +5323,15 @@ Description: test
 
     #[test]
     fn test_entry_is_implied_by_or_group() {
-        // "pkg >= 1.0" is implied by "pkg >= 1.5 | libc6"
+        // libc6 alone satisfies the outer entry, but not the inner one
         let inner: Entry = "pkg (>= 1.0)".parse().unwrap();
         let outer: Entry = "pkg (>= 1.5) | libc6".parse().unwrap();
-        assert!(inner.is_implied_by(&outer));
+        assert!(!inner.is_implied_by(&outer));
+
+        // The other way around, a new enough pkg satisfies both
+        let stronger: Entry = "pkg (>= 2.0)".parse().unwrap();
+        assert!(outer.is_implied_by(&stronger));
+        assert!(!outer.is_implied_by(&inner));
     }
 
     #[test]
@@ -5365,9 +5368,10 @@ Description: test
         let outer: Entry = "pkg1 | pkg2".parse().unwrap();
         assert!(inner.is_implied_by(&outer));
 
-        // "pkg1 | pkg2" is implied by "pkg1 | pkg2 | pkg3" (one matches)
+        // pkg3 alone satisfies "pkg1 | pkg2 | pkg3"
         let outer: Entry = "pkg1 | pkg2 | pkg3".parse().unwrap();
-        assert!(inner.is_implied_by(&outer));
+        assert!(!inner.is_implied_by(&outer));
+        assert!(outer.is_implied_by(&inner));
     }
 
     #[test]
