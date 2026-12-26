@@ -1,6 +1,6 @@
 #![no_main]
 
-use debian_copyright::lossless::Copyright as LosslessCopyright;
+use debian_copyright::edit::Copyright as LosslessCopyright;
 use debian_copyright::lossy::Copyright as LossyCopyright;
 use libfuzzer_sys::fuzz_target;
 use std::str::FromStr;

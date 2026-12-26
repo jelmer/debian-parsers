@@ -30,15 +30,15 @@ use patchkit::unified::{parse_patches, PlainOrBinaryPatch};
 #[derive(Debug)]
 pub enum Error {
     /// The DEP-3 header could not be parsed as a deb822 paragraph.
-    #[cfg(feature = "lossless")]
-    Header(deb822_lossless::ParseError),
+    #[cfg(feature = "edit")]
+    Header(deb822_edit::ParseError),
     /// The unified diff body could not be parsed.
     Diff(patchkit::unified::Error),
 }
 
-#[cfg(feature = "lossless")]
-impl From<deb822_lossless::ParseError> for Error {
-    fn from(e: deb822_lossless::ParseError) -> Self {
+#[cfg(feature = "edit")]
+impl From<deb822_edit::ParseError> for Error {
+    fn from(e: deb822_edit::ParseError) -> Self {
         Error::Header(e)
     }
 }
@@ -52,7 +52,7 @@ impl From<patchkit::unified::Error> for Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            #[cfg(feature = "lossless")]
+            #[cfg(feature = "edit")]
             Error::Header(e) => write!(f, "header: {}", e),
             Error::Diff(e) => write!(f, "diff: {}", e),
         }
@@ -75,12 +75,12 @@ pub fn parse_diff(content: &str) -> Result<Vec<PlainOrBinaryPatch>, patchkit::un
 /// Parse a complete `debian/patches/*` file into its DEP-3 header and the
 /// patchkit-parsed diff body.
 ///
-/// Requires both the `lossless` and `patchkit` features.
-#[cfg(feature = "lossless")]
+/// Requires both the `edit` and `patchkit` features.
+#[cfg(feature = "edit")]
 pub fn parse_with_diff(
     content: &str,
-) -> Result<(crate::lossless::PatchHeader, Vec<PlainOrBinaryPatch>), Error> {
-    let (header, _) = crate::lossless::PatchHeader::parse_relaxed(content)?;
+) -> Result<(crate::edit::PatchHeader, Vec<PlainOrBinaryPatch>), Error> {
+    let (header, _) = crate::edit::PatchHeader::parse_relaxed(content)?;
     let patches = parse_diff(content)?;
     Ok((header, patches))
 }
@@ -134,7 +134,7 @@ mod tests {
         assert_eq!(patches.len(), 2);
     }
 
-    #[cfg(feature = "lossless")]
+    #[cfg(feature = "edit")]
     #[test]
     fn parse_with_diff_returns_header_and_patches() {
         let (header, patches) = parse_with_diff(PATCH).unwrap();
