@@ -3166,6 +3166,20 @@ impl Relation {
             return false;
         }
 
+        // A relation restricted to some architectures or build profiles
+        // says nothing about the others, so it only implies a relation with
+        // the same restriction.
+        let outer_architectures = outer.architectures().map(|a| a.collect::<HashSet<_>>());
+        if outer_architectures.is_some()
+            && outer_architectures != self.architectures().map(|a| a.collect::<HashSet<_>>())
+        {
+            return false;
+        }
+        let outer_profiles: Vec<_> = outer.profiles().collect();
+        if !outer_profiles.is_empty() && outer_profiles != self.profiles().collect::<Vec<_>>() {
+            return false;
+        }
+
         // A substvar version can't be compared, so only an identical one
         // implies it.
         if let Some(inner_substvar) = self.substvar_version() {
@@ -5103,6 +5117,27 @@ Description: test
             Some((VersionConstraint::GreaterThanEqual, "1.5".parse().unwrap())),
         );
         assert!(inner.is_implied_by(&outer));
+    }
+
+    #[test]
+    fn test_relation_is_implied_by_architectures() {
+        let rel = |s: &str| s.parse::<Relation>().unwrap();
+        // Only holds on the architectures the outer relation applies to.
+        assert!(!rel("pkg [linux-any]").is_implied_by(&rel("pkg [!linux-any]")));
+        assert!(!rel("pkg").is_implied_by(&rel("pkg [amd64]")));
+        assert!(!rel("pkg [amd64]").is_implied_by(&rel("pkg [i386]")));
+        assert!(rel("pkg [amd64]").is_implied_by(&rel("pkg")));
+        assert!(rel("pkg [amd64 i386]").is_implied_by(&rel("pkg [i386 amd64]")));
+        assert!(rel("pkg [amd64]").is_implied_by(&rel("pkg (>= 2) [amd64]")));
+    }
+
+    #[test]
+    fn test_relation_is_implied_by_profiles() {
+        let rel = |s: &str| s.parse::<Relation>().unwrap();
+        assert!(!rel("pkg").is_implied_by(&rel("pkg <!nocheck>")));
+        assert!(!rel("pkg <nodoc>").is_implied_by(&rel("pkg <!nocheck>")));
+        assert!(rel("pkg <!nocheck>").is_implied_by(&rel("pkg")));
+        assert!(rel("pkg <!nocheck>").is_implied_by(&rel("pkg <!nocheck>")));
     }
 
     #[test]
