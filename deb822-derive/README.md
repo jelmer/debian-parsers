@@ -7,16 +7,19 @@ with the ``derive`` feature enabled.
 # Example
 
 ```rust
-use deb822_lossless::Deb822;
+use deb822_fast::{FromDeb822, FromDeb822Paragraph, Paragraph};
 
-#[derive(Deb822)]
+#[derive(FromDeb822)]
 struct Foo {
     field1: String,
     field2: Option<String>,
 }
 
-let paragraph: deb822::Deb822Paragraph = "field1: value1\nfield2: value2".parse().unwrap();
-let foo: Foo = paragraph.into();
+let paragraph: Paragraph = "field1: value1\nfield2: value2".parse().unwrap();
+let foo = Foo::from_paragraph(&paragraph).unwrap();
+
+let paragraph: deb822_lossless::Paragraph = "field1: value1\nfield2: value2".parse().unwrap();
+let foo = Foo::from_paragraph(&paragraph).unwrap();
 ```
 
 # Field Formatting Attributes
