@@ -1080,14 +1080,39 @@ impl Relations {
         (parse.root_mut(), parse.errors)
     }
 
+    /// Parse a relations field that may contain substvars, such as `${misc:Depends}`
+    ///
+    /// # Example
+    /// ```
+    /// use debian_control::lossless::relations::Relations;
+    /// let relations = Relations::parse_with_substvars("${misc:Depends}, foo").unwrap();
+    /// assert_eq!(relations.substvars().collect::<Vec<_>>(), vec!["${misc:Depends}"]);
+    /// assert!(Relations::parse_with_substvars("foo (>= 1.0").is_err());
+    /// ```
+    pub fn parse_with_substvars(s: &str) -> Result<Relations, String> {
+        let (relations, errors) = Self::parse_relaxed(s, true);
+        if errors.is_empty() {
+            Ok(relations)
+        } else {
+            Err(errors.join("\n"))
+        }
+    }
+
     /// Check if this relations field is satisfied by the given package versions.
     pub fn satisfied_by(&self, package_version: impl crate::VersionLookup + Copy) -> bool {
         self.entries().all(|e| e.satisfied_by(package_version))
     }
 
-    /// Check if this relations field is empty
+    /// Check if this relations field has no entries and no substvars
+    ///
+    /// # Example
+    /// ```
+    /// use debian_control::lossless::relations::Relations;
+    /// assert!(Relations::parse_with_substvars("").unwrap().is_empty());
+    /// assert!(!Relations::parse_with_substvars("${misc:Depends}").unwrap().is_empty());
+    /// ```
     pub fn is_empty(&self) -> bool {
-        self.entries().count() == 0
+        self.entries().next().is_none() && self.substvars().next().is_none()
     }
 
     /// Get the number of entries in this relations field
@@ -1404,7 +1429,7 @@ impl Relations {
 
         // Find the substvar node and inject it
         for substvar_node in parsed.0.children().filter(|n| n.kind() == SUBSTVAR) {
-            let has_content = self.entries().next().is_some() || self.substvars().next().is_some();
+            let has_content = !self.is_empty();
 
             let mut builder = GreenNodeBuilder::new();
             builder.start_node(ROOT.into());
@@ -3353,11 +3378,24 @@ impl std::str::FromStr for Relations {
     }
 }
 
-impl std::str::FromStr for Entry {
-    type Err = String;
+impl Entry {
+    /// Parse a single entry that may contain substvars, such as `foo (= ${binary:Version}) | bar`
+    ///
+    /// # Example
+    /// ```
+    /// use debian_control::lossless::relations::Entry;
+    /// let entry = Entry::parse_with_substvars("foo (= ${binary:Version}) | bar").unwrap();
+    /// assert_eq!(entry.to_string(), "foo (= ${binary:Version}) | bar");
+    /// assert!(Entry::parse_with_substvars("${misc:Depends}").is_err());
+    /// ```
+    pub fn parse_with_substvars(s: &str) -> Result<Self, String> {
+        Self::from_relations(Relations::parse_with_substvars(s)?)
+    }
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let root: Relations = s.parse()?;
+    fn from_relations(root: Relations) -> Result<Self, String> {
+        if root.substvars().next().is_some() {
+            return Err("Expected an entry, not a substvar".to_string());
+        }
 
         let mut entries = root.entries();
         let entry = if let Some(entry) = entries.next() {
@@ -3374,12 +3412,28 @@ impl std::str::FromStr for Entry {
     }
 }
 
-impl std::str::FromStr for Relation {
+impl std::str::FromStr for Entry {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let entry: Entry = s.parse()?;
+        Self::from_relations(s.parse()?)
+    }
+}
 
+impl Relation {
+    /// Parse a single relation that may contain a substvar, such as `foo (= ${binary:Version})`
+    ///
+    /// # Example
+    /// ```
+    /// use debian_control::lossless::relations::Relation;
+    /// let relation = Relation::parse_with_substvars("foo (= ${binary:Version})").unwrap();
+    /// assert!(relation.has_substvar_version());
+    /// ```
+    pub fn parse_with_substvars(s: &str) -> Result<Self, String> {
+        Self::from_entry(Entry::parse_with_substvars(s)?)
+    }
+
+    fn from_entry(entry: Entry) -> Result<Self, String> {
         let mut relations = entry.relations();
         let relation = if let Some(relation) = relations.next() {
             relation
@@ -3392,6 +3446,14 @@ impl std::str::FromStr for Relation {
         }
 
         Ok(relation)
+    }
+}
+
+impl std::str::FromStr for Relation {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::from_entry(s.parse()?)
     }
 }
 
