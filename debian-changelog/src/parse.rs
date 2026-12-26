@@ -637,6 +637,13 @@ fn parse(text: &str) -> Parse<ChangeLog> {
                     Some((INDENT, "  ")) => {
                         self.parse_entry_detail();
                     }
+                    // a line of only spaces and tabs
+                    Some((WHITESPACE, _)) => {
+                        self.builder.start_node(ENTRY_BODY.into());
+                        self.bump();
+                        self.expect(NEWLINE);
+                        self.builder.finish_node();
+                    }
                     // footer
                     Some((INDENT, " -- ")) => {
                         self.parse_entry_footer();
@@ -735,6 +742,11 @@ fn parse(text: &str) -> Parse<ChangeLog> {
                     }
                     Some(COMMENT) => {
                         self.bump();
+                    }
+                    // a line of only spaces and tabs
+                    Some(WHITESPACE) => {
+                        self.bump();
+                        self.expect(NEWLINE);
                     }
                     Some(IDENTIFIER) if self.line_starts_old_header() => {
                         // Old-style changelog entries (pre-1.0 format) make up
@@ -4735,6 +4747,67 @@ bar (2.0-1) unstable; urgency=low
     }
 
     #[test]
+    fn test_parse_invalid_line_between_entries() {
+        let parsed = ChangeLog::parse(concat!(
+            "foo (2.0-1) unstable; urgency=low\n",
+            "\n",
+            "  * New upstream release\n",
+            "\n",
+            " -- Alice <alice@example.com>  Fri, 02 Jan 2009 01:21:09 +0100\n",
+            " -\n",
+            "foo (1.0-1) unstable; urgency=low\n",
+            "\n",
+            "  * Initial release\n",
+            "\n",
+            " -- Bob <bob@example.com>  Sat, 15 Nov 2008 12:52:28 +0000\n",
+        ));
+        assert!(!parsed.errors().is_empty());
+        let changelog: ChangeLog = parsed.tree();
+        let versions: Vec<_> = changelog
+            .iter()
+            .map(|e| e.version().unwrap().to_string())
+            .collect();
+        assert_eq!(versions, vec!["2.0-1", "1.0-1"]);
+    }
+
+    #[test]
+    fn test_parse_whitespace_only_lines() {
+        let input = concat!(
+            "foo (2.0-1) unstable; urgency=low\n",
+            " \n",
+            "  * New upstream release\n",
+            "    \n",
+            "  * Fix a typo\n",
+            "  \n",
+            " -- Alice <alice@example.com>  Fri, 02 Jan 2009 01:21:09 +0100\n",
+            "     \n",
+            "foo (1.0-1) unstable; urgency=low\n",
+            "\t\n",
+            "  * Initial release\n",
+            "\n",
+            " -- Bob <bob@example.com>  Sat, 15 Nov 2008 12:52:28 +0000\n",
+            " \t \n",
+        );
+        let parsed = ChangeLog::parse(input);
+        assert_eq!(parsed.errors(), Vec::<&str>::new());
+        let changelog: ChangeLog = parsed.tree();
+        assert_eq!(changelog.to_string(), input);
+
+        let entries: Vec<_> = changelog.iter().collect();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].maintainer(), Some("Alice".to_string()));
+        assert_eq!(
+            entries[0].change_lines().collect::<Vec<_>>(),
+            vec!["* New upstream release", "", "* Fix a typo"]
+        );
+        assert_eq!(entries[1].maintainer(), Some("Bob".to_string()));
+        assert_eq!(
+            entries[1].change_lines().collect::<Vec<_>>(),
+            vec!["* Initial release"]
+        );
+    }
+
+    #[test]
     fn test_parse_middle_entry_missing_footer() {
         // Three entries, middle one missing footer
         let changelog: ChangeLog = r#"foo (3.0-1) unstable; urgency=low
@@ -4952,7 +5025,7 @@ baz (1.0-1) unstable; urgency=low
             " -- Jérémy Lal <kapouer@melix.org>  Thu, 07 Mar 2024 13:42:35 +0100\n",
         );
         let parsed = ChangeLog::parse(input);
-        assert!(!parsed.errors().is_empty());
+        assert_eq!(parsed.errors(), Vec::<&str>::new());
         let changelog: ChangeLog = parsed.tree();
 
         let entries: Vec<_> = changelog.iter().collect();
