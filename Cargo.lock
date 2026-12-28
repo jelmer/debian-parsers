@@ -908,6 +908,7 @@ dependencies = [
  "deb822-lossless",
  "debversion 0.5.6",
  "jiff",
+ "percent-encoding",
  "pyo3",
  "regex",
  "rowan",

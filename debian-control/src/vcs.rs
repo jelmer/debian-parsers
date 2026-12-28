@@ -1,6 +1,14 @@
 //! Version Control System information
+use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use regex::Regex;
 use std::str::FromStr;
+
+/// Characters that Breezy escapes in the parameters of a URL.
+const BRANCH_NAME: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'_')
+    .remove(b'.')
+    .remove(b'~');
 
 /// Parsed VCS information
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -207,14 +215,24 @@ impl Vcs {
     }
 
     /// Convert the VCS information to a URL that is usable by Breezy
+    ///
+    /// The URL does not include the subpath; see [`Vcs::subpath`].
     pub fn to_branch_url(&self) -> Option<String> {
         match self {
             Vcs::Git {
                 repo_url,
-                branch,
+                branch: Some(branch),
                 subpath: _,
-                // TODO: Proper URL encoding
-            } => Some(format!("{},branch={}", repo_url, branch.as_ref().unwrap())),
+            } => Some(format!(
+                "{},branch={}",
+                repo_url,
+                utf8_percent_encode(branch, BRANCH_NAME)
+            )),
+            Vcs::Git {
+                repo_url,
+                branch: None,
+                subpath: _,
+            } => Some(repo_url.to_string()),
             Vcs::Bzr {
                 repo_url,
                 subpath: _,
@@ -274,5 +292,23 @@ mod test {
 
         assert_eq!(vcs_info1, vcs_info2);
         assert_ne!(vcs_info1, vcs_info3);
+    }
+
+    #[test]
+    fn test_to_branch_url() {
+        let branch_url =
+            |name: &str, value: &str| Vcs::from_field(name, value).unwrap().to_branch_url();
+        let url = "https://github.com/jelmer/example";
+        assert_eq!(branch_url("Git", url), Some(url.to_string()));
+        assert_eq!(
+            branch_url("Git", &format!("{url} -b debian/latest [subpath]")),
+            Some(format!("{url},branch=debian%2Flatest"))
+        );
+        assert_eq!(
+            branch_url("Git", &format!("{url} -b a,b_c-1.0~rc1")),
+            Some(format!("{url},branch=a%2Cb_c-1.0~rc1"))
+        );
+        assert_eq!(branch_url("Bzr", url), Some(url.to_string()));
+        assert_eq!(branch_url("Cvs", ":pserver:example.com:/cvs foo"), None);
     }
 }
