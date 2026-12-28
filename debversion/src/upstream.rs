@@ -52,6 +52,52 @@ pub fn add_dfsg_suffix(upstream_version: &str, old_upstream_version: Option<&str
     format!("{}{}", upstream_version, style)
 }
 
+/// Get the version that a `+really` version stands for.
+///
+/// Going back to an older upstream release without adding an epoch is usually
+/// done with a version such as `2.0+really1.9`.
+///
+/// # Example
+/// ```
+/// use debversion::upstream::resolve_really;
+/// assert_eq!(resolve_really("2.0+really1.9"), "1.9");
+/// assert_eq!(resolve_really("2.0+dfsg+really+1.9+dfsg"), "1.9+dfsg");
+/// assert_eq!(resolve_really("2.0"), "2.0");
+/// ```
+pub fn resolve_really(version: &str) -> &str {
+    version
+        .rsplit_once("+really")
+        .map(|(_, really)| really.trim_start_matches('+'))
+        .filter(|really| really.starts_with(|c: char| c.is_ascii_digit()))
+        .unwrap_or(version)
+}
+
+/// Get the upstream release that an upstream version is based on.
+///
+/// This resolves `+really`, and drops repacking suffixes and anything else after
+/// a `+`. That includes snapshots of what came after a release, but also build
+/// metadata that is part of the version upstream, as in `1.0+spec-1.1.0`. When
+/// comparing with a version from upstream, call this for both.
+///
+/// Pre-releases and snapshots from before a release, such as `1.0~rc1` and
+/// `1.0~git20210101`, are kept as they are.
+///
+/// # Example
+/// ```
+/// use debversion::upstream::upstream_release;
+/// assert_eq!(upstream_release("1.2.3+dfsg1"), "1.2.3");
+/// assert_eq!(upstream_release("1.2.3~ds"), "1.2.3");
+/// assert_eq!(upstream_release("1.2.3+git20210101.abcdefa"), "1.2.3");
+/// assert_eq!(upstream_release("2.0+really1.9"), "1.9");
+/// assert_eq!(upstream_release("1.0~rc1"), "1.0~rc1");
+/// ```
+pub fn upstream_release(version: &str) -> &str {
+    let version = resolve_really(version);
+    let version = version.split_once('+').map_or(version, |(base, _)| base);
+    lazy_regex::regex_captures!(r"^(.*[0-9.~-])(?:dfsg|ds)[0-9.]*$", version)
+        .map_or(version, |(_, base)| base.trim_end_matches(['.', '~', '-']))
+}
+
 /// Snapshot date backed by Chrono when the `chrono` feature is enabled.
 #[cfg(feature = "chrono")]
 pub type SnapshotDate = chrono::NaiveDate;
@@ -401,6 +447,48 @@ mod tests {
         assert_eq!(super::strip_dfsg_suffix("1.2.3+dfsg1"), Some("1.2.3"));
         assert_eq!(super::strip_dfsg_suffix("1.2.3+ds1"), Some("1.2.3"));
         assert_eq!(super::strip_dfsg_suffix("1.2.3"), None);
+    }
+
+    #[test]
+    fn test_resolve_really() {
+        for (version, expected) in [
+            ("1.0", "1.0"),
+            ("2.0+really1.9", "1.9"),
+            ("2.1+dfsg+really+2.0", "2.0"),
+            ("2.0+really1.9+really1.8", "1.8"),
+            ("2.0+really1.9+dfsg", "1.9+dfsg"),
+            ("2.0+really", "2.0+really"),
+            ("2.0+reallynew", "2.0+reallynew"),
+        ] {
+            assert_eq!(super::resolve_really(version), expected, "{version}");
+        }
+    }
+
+    #[test]
+    fn test_upstream_release() {
+        for (version, expected) in [
+            ("1.0", "1.0"),
+            ("1.0+dfsg1", "1.0"),
+            ("1.0+dfsg+repack", "1.0"),
+            ("1.0+dfsg+~cs5.2", "1.0"),
+            ("1.0~dfsg", "1.0"),
+            ("1.0~ds1", "1.0"),
+            ("1.0~dfsg.1", "1.0"),
+            ("1.0.dfsg", "1.0"),
+            ("1.0.ds2", "1.0"),
+            ("1.0-dfsg", "1.0"),
+            ("1.0dfsg1", "1.0"),
+            ("1.0a~dfsg", "1.0a"),
+            ("1.0~rc1", "1.0~rc1"),
+            ("1.0~rc1~dfsg", "1.0~rc1"),
+            ("1.0~git20210101.abcdefa", "1.0~git20210101.abcdefa"),
+            ("1.0+git20210101.abcdefa", "1.0"),
+            ("1.0+spec-1.1.0", "1.0"),
+            ("2.0+really1.9~dfsg", "1.9"),
+            ("1.0odds", "1.0odds"),
+        ] {
+            assert_eq!(super::upstream_release(version), expected, "{version}");
+        }
     }
 
     #[test]
