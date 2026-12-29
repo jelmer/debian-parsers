@@ -539,6 +539,32 @@ pub fn format_description(short: &str, long: &str) -> String {
     result
 }
 
+/// Split the value of a Description field into the short and long description.
+///
+/// This is the inverse of [`format_description`]: the leading space of each line
+/// is dropped, and " ." becomes an empty line.
+///
+/// # Examples
+///
+/// ```
+/// use debian_control::fields::parse_description;
+///
+/// let (short, long) = parse_description("Summary\n First paragraph.\n .\n Second paragraph.");
+/// assert_eq!(short, "Summary");
+/// assert_eq!(long, "First paragraph.\n\nSecond paragraph.");
+/// ```
+pub fn parse_description(description: &str) -> (&str, String) {
+    let (short, long) = description.split_once('\n').unwrap_or((description, ""));
+    let lines: Vec<&str> = long
+        .lines()
+        .map(|line| match line.strip_prefix(' ').unwrap_or(line) {
+            "." => "",
+            line => line,
+        })
+        .collect();
+    (short, lines.join("\n"))
+}
+
 /// Standards-Version field value
 ///
 /// Represents a Debian standards version as a tuple of up to 4 components.
@@ -858,6 +884,23 @@ mod tests {
             formatted,
             "Summary\n First paragraph.\n .\n Second paragraph."
         );
+    }
+
+    #[test]
+    fn test_parse_description() {
+        assert_eq!(parse_description(""), ("", String::new()));
+        assert_eq!(parse_description("Short"), ("Short", String::new()));
+        // Fields can be parsed with or without the leading spaces.
+        assert_eq!(
+            parse_description("Short\nLine 1\n.\nLine 2"),
+            ("Short", "Line 1\n\nLine 2".to_string())
+        );
+        for long in ["", "Line 1\nLine 2", "Text:\n\n  verbatim\n\n\n * item"] {
+            assert_eq!(
+                parse_description(&format_description("Short", long)),
+                ("Short", long.to_string())
+            );
+        }
     }
 
     #[test]
