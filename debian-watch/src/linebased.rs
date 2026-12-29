@@ -398,8 +398,7 @@ fn parse(text: &str) -> InternalParse {
                     }
                     self.builder.finish_node();
                 }
-            } else if self.current() == Some(COMMA) {
-            } else {
+            } else if !self.at_option_end(quoted) {
                 self.builder.start_node(ERROR.into());
                 self.errors.push("expected `=`".to_string());
                 if self.current().is_some() {
@@ -409,6 +408,25 @@ fn parse(text: &str) -> InternalParse {
             }
             self.builder.finish_node();
             true
+        }
+
+        /// Check whether an option without a value can end here.
+        fn at_option_end(&self, quoted: bool) -> bool {
+            let next = if quoted {
+                self.tokens
+                    .iter()
+                    .rev()
+                    .map(|(kind, _)| *kind)
+                    .find(|kind| !matches!(kind, WHITESPACE | CONTINUATION))
+            } else {
+                self.current()
+            };
+            match next {
+                Some(COMMA) => true,
+                Some(QUOTE) => quoted,
+                Some(WHITESPACE | CONTINUATION | NEWLINE) | None => !quoted,
+                _ => false,
+            }
         }
 
         fn parse_options_list(&mut self) {
@@ -3800,6 +3818,25 @@ opts=compression=xz https://example.com/releases (?:.*?/)?v?(\d
             "https://github.com/analogdevicesinc/libiio/tags",
         );
         assert_eq!(wf.to_string(), input);
+    }
+
+    #[test]
+    fn test_parse_opts_ending_in_option_without_value() {
+        for (opts, option) in [
+            ("compression=xz,repack", "repack"),
+            ("repack", "repack"),
+            ("\"decompress\"", "decompress"),
+            ("\"compression=xz, decompress \"", "decompress"),
+        ] {
+            let input =
+                format!("version=4\nopts={opts} https://example.org/ foo-(.+)\\.tar\\.gz\n");
+            let wf: super::WatchFile = input.parse().unwrap();
+            let entry = wf.entries().next().unwrap();
+            assert!(entry.has_option(option), "{opts}");
+            assert_eq!(entry.get_option(option), None, "{opts}");
+            assert_eq!(entry.url(), "https://example.org/", "{opts}");
+            assert_eq!(wf.to_string(), input);
+        }
     }
 
     #[test]
