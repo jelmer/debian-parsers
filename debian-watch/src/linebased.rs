@@ -353,11 +353,11 @@ fn parse(text: &str) -> InternalParse {
             // belongs to the next field (URL etc.) — don't consume it as a
             // bogus option. This keeps trailing-comma + line-continuation
             // patterns like `opts=k=v,\\\nhttps://...` parseable.
-            if !quoted && self.current() != Some(KEY) {
+            if !quoted && !self.current_starts_option() {
                 return false;
             }
             self.builder.start_node(OPTION.into());
-            if self.current() != Some(KEY) {
+            if !self.current_starts_option() {
                 self.builder.start_node(ERROR.into());
                 self.errors.push("expected key".to_string());
                 self.bump();
@@ -379,12 +379,19 @@ fn parse(text: &str) -> InternalParse {
                             consumed_value = true;
                         }
                         Some(EQUALS) if consumed_value => self.bump(),
-                        Some(WHITESPACE) if quoted => {
+                        Some(WHITESPACE) | Some(CONTINUATION) if quoted => {
                             // Inside quotes, a space between value and the
                             // next separator (e.g. `"key=v , key2=v"`) is
                             // tolerated; the surrounding loop handles the
-                            // following comma or closing quote.
-                            break;
+                            // following comma or closing quote. A space that
+                            // is followed by more value text, as in
+                            // `s/a/~a/; s/b/~b/`, belongs to the value.
+                            if self.quoted_value_continues_after_ws() {
+                                self.bump();
+                                consumed_value = true;
+                            } else {
+                                break;
+                            }
                         }
                         _ => break,
                     }
@@ -398,7 +405,8 @@ fn parse(text: &str) -> InternalParse {
                     }
                     self.builder.finish_node();
                 }
-            } else if self.current() == Some(COMMA) {
+            } else if self.at_option_end(quoted) {
+                // An option without a value, such as `repack` or `decompress`.
             } else {
                 self.builder.start_node(ERROR.into());
                 self.errors.push("expected `=`".to_string());
@@ -409,6 +417,43 @@ fn parse(text: &str) -> InternalParse {
             }
             self.builder.finish_node();
             true
+        }
+
+        /// Whether the current token can be an option name. Names are usually
+        /// KEY tokens, but names containing a hyphen such as `user-agent` or
+        /// `version-policy` are lexed as VALUE tokens.
+        fn current_starts_option(&self) -> bool {
+            match self.tokens.last() {
+                Some((KEY, _)) => true,
+                Some((VALUE, text)) => {
+                    text.contains('-') && text.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+                }
+                _ => false,
+            }
+        }
+
+        /// Whether the current token ends an option that has no `=` value.
+        fn at_option_end(&self, quoted: bool) -> bool {
+            match self.current() {
+                Some(COMMA) | None => true,
+                Some(WHITESPACE) | Some(CONTINUATION) | Some(NEWLINE) => true,
+                Some(QUOTE) => quoted,
+                _ => false,
+            }
+        }
+
+        /// Inside a quoted option value, decide whether whitespace (or a line
+        /// continuation) is part of the value rather than padding before the
+        /// next `,` separator or the closing quote.
+        fn quoted_value_continues_after_ws(&self) -> bool {
+            for (kind, _) in self.tokens.iter().rev() {
+                match kind {
+                    WHITESPACE | CONTINUATION => continue,
+                    COMMA | QUOTE | NEWLINE => return false,
+                    _ => return true,
+                }
+            }
+            false
         }
 
         fn parse_options_list(&mut self) {
@@ -2001,9 +2046,11 @@ impl OptionList {
 impl _Option {
     /// Returns the key of the option.
     pub fn key(&self) -> Option<String> {
+        // The name is the first KEY or VALUE token; names containing a
+        // hyphen, such as `user-agent`, are lexed as VALUE tokens.
         self.0.children_with_tokens().find_map(|it| match it {
             SyntaxElement::Token(token) => {
-                if token.kind() == KEY {
+                if token.kind() == KEY || token.kind() == VALUE {
                     Some(token.text().to_string())
                 } else {
                     None
@@ -2015,19 +2062,27 @@ impl _Option {
 
     /// Returns the value of the option.
     pub fn value(&self) -> Option<String> {
-        self.0
-            .children_with_tokens()
-            .filter_map(|it| match it {
-                SyntaxElement::Token(token) => {
-                    if token.kind() == VALUE || token.kind() == KEY {
-                        Some(token.text().to_string())
-                    } else {
-                        None
+        // The value is everything after the `=`. It can span several
+        // tokens, for example when it contains `=` or, inside quotes,
+        // spaces such as `s/a/~a/; s/b/~b/`.
+        let mut seen_equals = false;
+        let mut value = String::new();
+        for it in self.0.children_with_tokens() {
+            if let SyntaxElement::Token(token) = it {
+                if !seen_equals {
+                    if token.kind() == EQUALS {
+                        seen_equals = true;
                     }
+                    continue;
                 }
-                _ => None,
-            })
-            .nth(1)
+                value.push_str(token.text());
+            }
+        }
+        if seen_equals {
+            Some(value)
+        } else {
+            None
+        }
     }
 
     /// Set the value of the option.
@@ -3845,5 +3900,66 @@ opts=compression=xz https://example.com/releases (?:.*?/)?v?(\d
             Some("libpri-([0-9.]*)\\.tar\\.gz"),
         );
         assert_eq!(wf.to_string(), input);
+    }
+
+    #[test]
+    fn test_flag_option_last_in_opts() {
+        // https://github.com/jelmer/debian-parsers/issues/544
+        for input in [
+            "version=4\nopts=compression=xz,repack https://example.org/ foo-(.+)\\.tar\\.gz\n",
+            "version=4\nopts=\"decompress\" https://example.org/ foo-(.+)\\.tar\\.gz\n",
+            "version=4\nopts=\"pgpsigurlmangle=s%@ARCHIVE_EXT@$%.asc%,decompress\" https://example.org/ foo-(.+)\\.tar\\.gz\n",
+        ] {
+            let parsed = super::parse_watch_file(input);
+            assert_eq!(parsed.errors(), &[] as &[String], "input: {:?}", input);
+            let wf = parsed.tree();
+            let entry = wf.entries().next().unwrap();
+            assert_eq!(entry.url(), "https://example.org/");
+        }
+        let wf: super::WatchFile =
+            "version=4\nopts=compression=xz,repack https://example.org/ foo\n"
+                .parse()
+                .unwrap();
+        assert!(wf.entries().next().unwrap().repack());
+    }
+
+    #[test]
+    fn test_space_after_semicolon_in_quoted_mangle() {
+        // https://github.com/jelmer/debian-parsers/issues/543
+        let input = "version=4\nopts=\"uversionmangle=s/a/~a/; s/b/~b/\" https://example.org/ foo-(.+)\\.tar\\.gz\n";
+        let wf: super::WatchFile = input.parse().unwrap();
+        let entry = wf.entries().next().unwrap();
+        assert_eq!(entry.url(), "https://example.org/");
+        assert_eq!(entry.uversionmangle().as_deref(), Some("s/a/~a/; s/b/~b/"));
+        assert_eq!(wf.to_string(), input);
+
+        // Spaces around the comma separator are still not part of the value.
+        let wf: super::WatchFile =
+            "version=4\nopts=\"compression=xz , repack\" https://example.org/ foo\n"
+                .parse()
+                .unwrap();
+        let entry = wf.entries().next().unwrap();
+        assert_eq!(entry.get_option("compression").as_deref(), Some("xz"));
+        assert!(entry.repack());
+    }
+
+    #[test]
+    fn test_user_agent_option() {
+        // https://github.com/jelmer/debian-parsers/issues/545
+        for input in [
+            "version=4\nopts=\"user-agent=firefox\" https://example.org/ foo-(.+)\\.tar\\.gz\n",
+            "version=4\nopts=user-agent=firefox https://example.org/ foo-(.+)\\.tar\\.gz\n",
+            "version=4\nopts=compression=xz,user-agent=firefox,repack https://example.org/ foo\n",
+        ] {
+            let wf: super::WatchFile = input.parse().unwrap();
+            let entry = wf.entries().next().unwrap();
+            assert_eq!(entry.url(), "https://example.org/", "input: {:?}", input);
+            assert_eq!(
+                entry.user_agent().as_deref(),
+                Some("firefox"),
+                "input: {:?}",
+                input
+            );
+        }
     }
 }
