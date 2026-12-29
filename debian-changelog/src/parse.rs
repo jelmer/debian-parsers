@@ -1341,6 +1341,14 @@ impl ChangeLog {
         }
     }
 
+    /// Find the first entry with the given version.
+    ///
+    /// Entries with an invalid version are skipped.
+    pub fn entry_for_version(&self, version: &Version) -> Option<Entry> {
+        self.iter()
+            .find(|entry| entry.version().as_ref() == Some(version))
+    }
+
     /// Find the entry that contains the given text position.
     ///
     /// This uses the CST to efficiently locate the entry containing the position
@@ -2971,6 +2979,27 @@ fn parse_time_string_jiff(time_str: &str) -> Result<jiff::ZonedDateTime, jiff::E
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_entry_for_version() {
+        let entry = |version: &str| {
+            format!(
+                "foo ({version}) unstable; urgency=low\n\n  * Change.\n\n \
+                 -- A <a@example.com>  Mon, 04 Sep 2023 18:13:45 -0500\n"
+            )
+        };
+        let cl = ChangeLog::parse_relaxed(&[entry("1.1-1"), entry("1:1.0-1")].join("\n"));
+        let find = |version: &str| {
+            cl.entry_for_version(&version.parse().unwrap())
+                .map(|entry| entry.to_string())
+        };
+        assert_eq!(find("1.1-1").unwrap().trim_end(), entry("1.1-1").trim_end());
+        assert_eq!(
+            find("1:1.0-1").unwrap().trim_end(),
+            entry("1:1.0-1").trim_end()
+        );
+        assert_eq!(find("1.0-1"), None);
+    }
 
     #[test]
     fn test_parse_simple() {

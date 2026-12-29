@@ -266,6 +266,57 @@ impl Relations {
     }
 }
 
+/// A name that a package provides, from its Provides field.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Provided {
+    /// The name, which can be that of a virtual package or of another package.
+    pub name: String,
+    /// The version that it provides, if there is one.
+    pub version: Option<debversion::Version>,
+}
+
+impl Provided {
+    /// Check if this satisfies a relation.
+    ///
+    /// Without a version, it only satisfies relations that don't need a specific
+    /// one.
+    ///
+    /// # Example
+    /// ```
+    /// use debian_control::lossy::{Relation, Relations};
+    /// let provides: Relations = "foo (= 1.2), bar".parse().unwrap();
+    /// let provided: Vec<_> = provides.provided().collect();
+    /// let satisfies = |i: usize, s: &str| provided[i].satisfies(&s.parse::<Relation>().unwrap());
+    /// assert!(satisfies(0, "foo (>= 1.0)"));
+    /// assert!(!satisfies(0, "foo (>= 2.0)"));
+    /// assert!(satisfies(1, "bar"));
+    /// assert!(!satisfies(1, "bar (>= 1.0)"));
+    /// ```
+    pub fn satisfies(&self, relation: &Relation) -> bool {
+        self.name == relation.name
+            && match &self.version {
+                Some(version) => relation.satisfied_by((self.name.clone(), version.clone())),
+                None => relation.version.is_none(),
+            }
+    }
+}
+
+impl Relations {
+    /// Interpret this as a Provides field, and get the names in it.
+    ///
+    /// Only exact versions are allowed there, so dpkg rejects packages with any
+    /// others; this leaves out those versions.
+    pub fn provided(&self) -> impl Iterator<Item = Provided> + '_ {
+        self.0.iter().flatten().map(|relation| Provided {
+            name: relation.name.clone(),
+            version: match &relation.version {
+                Some((VersionConstraint::Equal, version)) => Some(version.clone()),
+                _ => None,
+            },
+        })
+    }
+}
+
 impl FromIterator<Relation> for Relations {
     fn from_iter<I: IntoIterator<Item = Relation>>(iter: I) -> Self {
         Self(iter.into_iter().map(|r| vec![r]).collect())
@@ -614,6 +665,39 @@ impl serde::Serialize for SourceRelation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_provided() {
+        let provides: Relations = "foo (= 1.2-1), bar, baz (>= 1.0)".parse().unwrap();
+        let provided = |name: &str, version: Option<&str>| Provided {
+            name: name.to_string(),
+            version: version.map(|v| v.parse().unwrap()),
+        };
+        assert_eq!(
+            provides.provided().collect::<Vec<_>>(),
+            vec![
+                provided("foo", Some("1.2-1")),
+                provided("bar", None),
+                provided("baz", None),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_provided_satisfies() {
+        let satisfies = |provides: &str, relation: &str| {
+            let provides: Relations = provides.parse().unwrap();
+            let relation: Relation = relation.parse().unwrap();
+            let mut provided = provides.provided();
+            provided.any(|p| p.satisfies(&relation))
+        };
+        assert!(satisfies("foo (= 1.2)", "foo"));
+        assert!(satisfies("foo (= 1.2)", "foo (>= 1.2)"));
+        assert!(!satisfies("foo (= 1.2)", "foo (>> 1.2)"));
+        assert!(!satisfies("foo (= 1.2)", "bar"));
+        assert!(satisfies("foo", "foo"));
+        assert!(!satisfies("foo", "foo (>= 1.2)"));
+    }
 
     #[test]
     fn test_parse() {
