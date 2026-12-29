@@ -343,6 +343,13 @@ fn parse(text: &str) -> InternalParse {
             while self.current() == Some(CONTINUATION) {
                 self.bump();
             }
+            // The only option with a dash in its name, which the lexer does not
+            // recognise as a key.
+            if let Some((kind, text)) = self.tokens.last_mut() {
+                if text == "user-agent" {
+                    *kind = KEY;
+                }
+            }
             if !quoted && self.current() == Some(WHITESPACE) {
                 return false;
             }
@@ -3781,6 +3788,23 @@ opts=compression=xz https://example.com/releases (?:.*?/)?v?(\d
             Some(".*/archive/v?(\\d[\\d\\.]+)\\.tar\\.gz"),
         );
         assert_eq!(wf.to_string(), input);
+    }
+
+    #[test]
+    fn test_parse_opts_user_agent() {
+        for opts in ["user-agent=firefox", "\"repack,user-agent=firefox\""] {
+            let input =
+                format!("version=4\nopts={opts} https://example.org/ foo-(.+)\\.tar\\.gz\n");
+            let wf: super::WatchFile = input.parse().unwrap();
+            let entry = wf.entries().next().unwrap();
+            assert_eq!(
+                entry.get_option("user-agent").as_deref(),
+                Some("firefox"),
+                "{opts}"
+            );
+            assert_eq!(entry.url(), "https://example.org/", "{opts}");
+            assert_eq!(wf.to_string(), input);
+        }
     }
 
     #[test]
