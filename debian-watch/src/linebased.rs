@@ -343,13 +343,6 @@ fn parse(text: &str) -> InternalParse {
             while self.current() == Some(CONTINUATION) {
                 self.bump();
             }
-            // The only option with a dash in its name, which the lexer does not
-            // recognise as a key.
-            if let Some((kind, text)) = self.tokens.last_mut() {
-                if text == "user-agent" {
-                    *kind = KEY;
-                }
-            }
             if !quoted && self.current() == Some(WHITESPACE) {
                 return false;
             }
