@@ -79,8 +79,8 @@ impl<'a> Lexer<'a> {
                     Some((SyntaxKind::IDENTIFIER, identifier))
                 }
                 (c, None) if Self::is_whitespace(c) => {
-                    let mut indent = self.read_while_n(2, |c| c == ' ');
-                    if indent.len() == 1 {
+                    let mut indent = self.read_while_n(2, Self::is_whitespace);
+                    if indent == " " {
                         let dashes = self.read_while(|c| c == '-');
                         indent.push_str(dashes.as_str());
                         // Read exactly one trailing space after the dashes
@@ -181,6 +181,27 @@ mod tests {
     #[test]
     fn test_empty() {
         assert_eq!(super::lex(""), vec![]);
+    }
+
+    #[test]
+    fn test_tab_in_indent() {
+        assert_eq!(
+            super::lex("\t * one\n \t* two\n\t\t* three\n")
+                .iter()
+                .map(|(kind, text)| (*kind, text.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                (INDENT, "\t "),
+                (DETAIL, "* one"),
+                (NEWLINE, "\n"),
+                (INDENT, " \t"),
+                (DETAIL, "* two"),
+                (NEWLINE, "\n"),
+                (INDENT, "\t\t"),
+                (DETAIL, "* three"),
+                (NEWLINE, "\n"),
+            ]
+        );
     }
 
     #[test]
