@@ -3784,6 +3784,23 @@ opts=compression=xz https://example.com/releases (?:.*?/)?v?(\d
     }
 
     #[test]
+    fn test_parse_opts_user_agent() {
+        for opts in ["user-agent=firefox", "\"repack,user-agent=firefox\""] {
+            let input =
+                format!("version=4\nopts={opts} https://example.org/ foo-(.+)\\.tar\\.gz\n");
+            let wf: super::WatchFile = input.parse().unwrap();
+            let entry = wf.entries().next().unwrap();
+            assert_eq!(
+                entry.get_option("user-agent").as_deref(),
+                Some("firefox"),
+                "{opts}"
+            );
+            assert_eq!(entry.url(), "https://example.org/", "{opts}");
+            assert_eq!(wf.to_string(), input);
+        }
+    }
+
+    #[test]
     fn test_parse_quoted_opts_with_spaces_around_comma() {
         // Regression (libiio style): `opts="a=1 , b=2"` with whitespace
         // around the comma inside quotes.

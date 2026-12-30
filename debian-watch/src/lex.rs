@@ -26,7 +26,7 @@ pub(crate) fn lex(text: &str) -> Vec<(SyntaxKind, String)> {
     let lexer = m_lexer::LexerBuilder::new()
         .error_token(tok(ERROR))
         .tokens(&[
-            (tok(KEY), r"[a-z]+"),
+            (tok(KEY), r"[a-z]+(-[a-z]+)*"),
             (tok(QUOTE), "\""),
             (tok(VALUE), r#"[^\s=,"]*[^\s=\\,"]"#),
             (tok(CONTINUATION), r"\\\n"),
@@ -129,6 +129,25 @@ opts="bare, filenamemangle=foo" \
                 ),
                 (WHITESPACE, " ".into()),
                 (VALUE, ".*/v?(\\d\\S+)\\.tar\\.gz".into()),
+                (NEWLINE, "\n".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_hyphenated_key() {
+        assert_eq!(
+            super::lex("opts=user-agent=firefox --no-symlink foo-\n"),
+            vec![
+                (KEY, "opts".into()),
+                (EQUALS, "=".into()),
+                (KEY, "user-agent".into()),
+                (EQUALS, "=".into()),
+                (KEY, "firefox".into()),
+                (WHITESPACE, " ".into()),
+                (VALUE, "--no-symlink".into()),
+                (WHITESPACE, " ".into()),
+                (VALUE, "foo-".into()),
                 (NEWLINE, "\n".into()),
             ]
         );
