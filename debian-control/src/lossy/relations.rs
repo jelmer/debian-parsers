@@ -524,7 +524,7 @@ impl std::fmt::Display for SourceRelation {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         write!(f, "{name}", name = self.name)?;
         if let Some(ref version) = self.version {
-            write!(f, " (= {version})")?;
+            write!(f, " ({version})")?;
         }
         Ok(())
     }
@@ -614,6 +614,14 @@ impl serde::Serialize for SourceRelation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_source_relation_roundtrip() {
+        for input in ["cfitsio", "cfitsio (4.7.0-2)"] {
+            let parsed: SourceRelation = input.parse().unwrap();
+            assert_eq!(parsed.to_string(), input);
+        }
+    }
 
     #[test]
     fn test_parse() {
