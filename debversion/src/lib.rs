@@ -113,27 +113,27 @@ fn version_cmp_part(mut a: &str, mut b: &str) -> Ordering {
             .position(|c| !c.is_ascii_digit())
             .unwrap_or(b.len())];
 
-        // Compare the digit part
-        let ordering = match (a_digit.len(), b_digit.len()) {
-            (0, 0) => Ordering::Equal,
-            (0, _) => Ordering::Less,
-            (_, 0) => Ordering::Greater,
+        // Compare the digit part. Like dpkg, a missing digit part counts as 0,
+        // so "1." and "1.0" compare equal.
+        let a_num = if a_digit.is_empty() { "0" } else { a_digit };
+        let b_num = if b_digit.is_empty() { "0" } else { b_digit };
+        let ordering = match (a_num.len(), b_num.len()) {
             // For small numbers that fit in u64, avoid BigInt allocation
             (a_len, b_len) if a_len <= 19 && b_len <= 19 => {
-                match (a_digit.parse::<u64>(), b_digit.parse::<u64>()) {
+                match (a_num.parse::<u64>(), b_num.parse::<u64>()) {
                     (Ok(a_num), Ok(b_num)) => a_num.cmp(&b_num),
                     // Fallback to BigInt if parsing fails (shouldn't happen with valid version strings)
-                    _ => a_digit
+                    _ => a_num
                         .parse::<BigInt>()
                         .unwrap()
-                        .cmp(&b_digit.parse::<BigInt>().unwrap()),
+                        .cmp(&b_num.parse::<BigInt>().unwrap()),
                 }
             }
             // For very long digit sequences, use BigInt
-            _ => a_digit
+            _ => a_num
                 .parse::<BigInt>()
                 .unwrap()
-                .cmp(&b_digit.parse::<BigInt>().unwrap()),
+                .cmp(&b_num.parse::<BigInt>().unwrap()),
         };
 
         match ordering {
@@ -737,6 +737,11 @@ mod tests {
         assert_eq!(version_cmp_part("1.0", "0.0"), Ordering::Greater);
         assert_eq!(version_cmp_part("10.0", "2.0"), Ordering::Greater);
         assert_eq!(version_cmp_part("1.0~rc1", "1.0"), Ordering::Less);
+        // A missing digit part counts as 0, as in dpkg
+        assert_eq!(version_cmp_part("1.", "1.0"), Ordering::Equal);
+        assert_eq!(version_cmp_part("1.0~beta", "1.0~beta0"), Ordering::Equal);
+        assert_eq!(version_cmp_part("1.0a", "1.0a00"), Ordering::Equal);
+        assert_eq!(version_cmp_part("1.0a", "1.0a1"), Ordering::Less);
     }
 
     #[test]
@@ -769,6 +774,11 @@ mod tests {
 
         // Bug 27
         assert_cmp!("23.13.9-7", "0.6.45-2", Greater);
+
+        // A missing digit part counts as 0, as in dpkg
+        assert_cmp!("1.0+", "1.0+0", Equal);
+        assert_cmp!("1.0+-1", "1.0+0-1", Equal);
+        assert_cmp!("1.0~rc-1", "1.0~rc0-1", Equal);
     }
 
     #[test]
