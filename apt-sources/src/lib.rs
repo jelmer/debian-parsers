@@ -273,22 +273,22 @@ pub struct Repository {
     #[deb822(field = "Targets", deserialize_with = deserialize_string_chain, serialize_with = serialize_string_chain)]
     pub targets: Option<Vec<String>>,
     /// (Optional) Controls if APT should try PDiffs instead of downloading indexes entirely; if not set defaults to configuration option `Acquire::PDiffs`
-    #[deb822(field = "PDiffs", deserialize_with = deserialize_yesno)]
+    #[deb822(field = "PDiffs", deserialize_with = deserialize_yesno, serialize_with = serializer_yesno)]
     pub pdiffs: Option<bool>,
     /// (Optional) Controls if APT should try to acquire indexes via a URI constructed from a hashsum of the expected file
     #[deb822(field = "By-Hash")]
     pub by_hash: Option<YesNoForce>,
     /// (Optional) If yes circumvents parts of `apt-secure`, don't thread lightly
-    #[deb822(field = "Allow-Insecure")]
+    #[deb822(field = "Allow-Insecure", deserialize_with = deserialize_yesno, serialize_with = serializer_yesno)]
     pub allow_insecure: Option<bool>, // TODO: redundant option, not present = default no
     /// (Optional) If yes circumvents parts of `apt-secure`, don't thread lightly
-    #[deb822(field = "Allow-Weak")]
+    #[deb822(field = "Allow-Weak", deserialize_with = deserialize_yesno, serialize_with = serializer_yesno)]
     pub allow_weak: Option<bool>, // TODO: redundant option, not present = default no
     /// (Optional) If yes circumvents parts of `apt-secure`, don't thread lightly
-    #[deb822(field = "Allow-Downgrade-To-Insecure")]
+    #[deb822(field = "Allow-Downgrade-To-Insecure", deserialize_with = deserialize_yesno, serialize_with = serializer_yesno)]
     pub allow_downgrade_to_insecure: Option<bool>, // TODO: redundant option, not present = default no
     /// (Optional) If set forces whether APT considers source as rusted or no (default not present is a third state)
-    #[deb822(field = "Trusted")]
+    #[deb822(field = "Trusted", deserialize_with = deserialize_yesno, serialize_with = serializer_yesno)]
     pub trusted: Option<bool>,
     /// (Optional) Contains either absolute path to GPG keyring or embedded GPG public key block, if not set APT uses all trusted keys;
     /// I can't find example of using with fingerprints
@@ -818,5 +818,27 @@ mod tests {
         for repo in repos.iter() {
             assert_eq!(repo.enabled, Some(false));
         }
+    }
+
+    #[test]
+    fn test_yes_no_fields() {
+        let text = "\
+Types: deb
+URIs: https://example.com/
+Suites: foo
+Components: main
+PDiffs: no
+Allow-Insecure: yes
+Allow-Weak: no
+Allow-Downgrade-To-Insecure: no
+Trusted: yes
+";
+        let repos = text.parse::<Repositories>().unwrap();
+        assert_eq!(repos[0].pdiffs, Some(false));
+        assert_eq!(repos[0].allow_insecure, Some(true));
+        assert_eq!(repos[0].allow_weak, Some(false));
+        assert_eq!(repos[0].allow_downgrade_to_insecure, Some(false));
+        assert_eq!(repos[0].trusted, Some(true));
+        assert_eq!(repos.to_string(), text);
     }
 }
