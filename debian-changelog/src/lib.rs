@@ -927,10 +927,8 @@ pub fn is_unreleased_inaugural(cl: &ChangeLog) -> bool {
             return false;
         }
         let changes = entry.change_lines().collect::<Vec<_>>();
-        if changes.len() > 1 || !changes[0].starts_with("* Initial release") {
-            return false;
-        }
-        entries.next().is_none()
+        matches!(changes.as_slice(), [change] if change.starts_with("* Initial release"))
+            && entries.next().is_none()
     } else {
         false
     }
@@ -943,6 +941,14 @@ mod is_unreleased_inaugural_tests {
     #[test]
     fn test_empty() {
         assert!(!is_unreleased_inaugural(&ChangeLog::new()));
+    }
+
+    #[test]
+    fn test_no_changes() {
+        let cl: ChangeLog = "foo (0.1) UNRELEASED; urgency=low\n\n -- Joe Example <joe@example.com>  Mon, 01 Jan 2001 00:00:00 +0000\n"
+            .parse()
+            .unwrap();
+        assert!(!is_unreleased_inaugural(&cl));
     }
 
     #[test]
