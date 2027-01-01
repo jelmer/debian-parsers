@@ -78,6 +78,18 @@ impl<'a> Lexer<'a> {
                     self.line_type = Some(LineType::Header);
                     Some((SyntaxKind::IDENTIFIER, identifier))
                 }
+                // A line of only spaces and tabs
+                (c, None)
+                    if Self::is_whitespace(c)
+                        && self
+                            .input
+                            .clone()
+                            .take_while(|&c| !Self::is_newline(c))
+                            .all(Self::is_whitespace) =>
+                {
+                    let ws = self.read_while(Self::is_whitespace);
+                    Some((SyntaxKind::WHITESPACE, ws))
+                }
                 (c, None) if Self::is_whitespace(c) => {
                     let mut indent = self.read_while_n(2, |c| c == ' ');
                     if indent.len() == 1 {
@@ -327,13 +339,13 @@ mod tests {
 
     #[test]
     fn test_whitespace_handling() {
-        // Test various whitespace scenarios - when at start of line with detail context, it becomes INDENT
+        // A line of only spaces and tabs is one WHITESPACE token
         assert_eq!(
             super::lex("  \t  ")
                 .iter()
                 .map(|(kind, text)| (*kind, text.as_str()))
                 .collect::<Vec<_>>(),
-            vec![(INDENT, "  "), (DETAIL, "\t  ")]
+            vec![(WHITESPACE, "  \t  ")]
         );
     }
 
@@ -352,7 +364,7 @@ mod tests {
     #[test]
     fn test_lex_trailing_space_line() {
         // A line with just " \n" (single space then newline) should produce
-        // INDENT " " followed by NEWLINE
+        // WHITESPACE " " followed by NEWLINE
         assert_eq!(
             super::lex("  * detail\n\n \n\nbar (1.0) unstable; urgency=low\n")
                 .iter()
@@ -363,7 +375,7 @@ mod tests {
                 (DETAIL, "* detail"),
                 (NEWLINE, "\n"),
                 (NEWLINE, "\n"),
-                (INDENT, " "),
+                (WHITESPACE, " "),
                 (NEWLINE, "\n"),
                 (NEWLINE, "\n"),
                 (IDENTIFIER, "bar"),
