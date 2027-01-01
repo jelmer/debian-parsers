@@ -6,6 +6,7 @@
 use lazy_regex::{regex_captures, regex_replace};
 use num_bigint::BigInt;
 use std::cmp::Ordering;
+use std::hash::{Hash, Hasher};
 use std::str::FromStr;
 
 pub mod upstream;
@@ -148,6 +149,29 @@ fn version_cmp_part(mut a: &str, mut b: &str) -> Ordering {
     Ordering::Equal
 }
 
+/// Hash a version part, such that parts that are equal according to
+/// `version_cmp_part` have the same hash.
+fn hash_version_part<H: Hasher>(mut part: &str, state: &mut H) {
+    loop {
+        let (non_digit, rest) = part.split_at(
+            part.find(|c: char| c.is_ascii_digit())
+                .unwrap_or(part.len()),
+        );
+        let (digit, rest) = rest.split_at(
+            rest.find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(rest.len()),
+        );
+
+        // Numbers are compared by value, and a missing number counts as 0
+        (non_digit, digit.trim_start_matches('0')).hash(state);
+
+        if rest.is_empty() {
+            break;
+        }
+        part = rest;
+    }
+}
+
 impl Ord for Version {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         let self_norm = self.explicit();
@@ -239,14 +263,12 @@ impl std::fmt::Display for Version {
     }
 }
 
-impl std::hash::Hash for Version {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        (
-            self.epoch,
-            self.upstream_version.as_str(),
-            self.debian_revision.as_deref(),
-        )
-            .hash(state);
+impl Hash for Version {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let (epoch, upstream_version, debian_revision) = self.explicit();
+        epoch.hash(state);
+        hash_version_part(upstream_version, state);
+        hash_version_part(debian_revision, state);
     }
 }
 
@@ -852,25 +874,61 @@ mod tests {
         );
     }
 
+    fn hash_of(version: &Version) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+
+        let mut hasher = DefaultHasher::new();
+        version.hash(&mut hasher);
+        hasher.finish()
+    }
+
     #[test]
     fn test_hash() {
-        use std::collections::hash_map::DefaultHasher;
-        use std::hash::{Hash, Hasher};
+        for (a, b) in [
+            ("1.0-1", "1.0-1"),
+            ("1.0-1", "0:1.0-1"),
+            ("1.0", "1.0-0"),
+            ("1.0", "1.0-00"),
+            ("1.0", "01.00"),
+            ("1.", "1.0"),
+            ("1.0+-1", "1.0+0-1"),
+            ("1.0~rc", "1.0~rc00"),
+            ("1.0a", "1.0a0000000000000000000000000"),
+        ] {
+            let a: Version = a.parse().unwrap();
+            let b: Version = b.parse().unwrap();
+            assert_eq!(a, b);
+            assert_eq!(hash_of(&a), hash_of(&b), "{} and {}", a, b);
+        }
 
-        let mut hasher1 = DefaultHasher::new();
-        let mut hasher2 = DefaultHasher::new();
-        let mut hasher3 = DefaultHasher::new();
+        // An empty part compares equal to "0"
+        let empty = Version {
+            epoch: None,
+            upstream_version: "".to_string(),
+            debian_revision: Some("".to_string()),
+        };
+        let zero: Version = "0".parse().unwrap();
+        assert_eq!(empty, zero);
+        assert_eq!(hash_of(&empty), hash_of(&zero));
+    }
 
-        "1.0-1".parse::<Version>().unwrap().hash(&mut hasher1);
-        "1.0-1".parse::<Version>().unwrap().hash(&mut hasher2);
-        "0:1.0-1".parse::<Version>().unwrap().hash(&mut hasher3);
-
-        let hash1 = hasher1.finish();
-        let hash2 = hasher2.finish();
-        let hash3 = hasher3.finish();
-
-        assert_eq!(hash1, hash2);
-        assert_ne!(hash1, hash3);
+    #[test]
+    fn test_hash_differs() {
+        for (a, b) in [
+            ("1.0-1", "1:1.0-1"),
+            ("1.0-1", "1.0-2"),
+            ("1.0", "1.1"),
+            ("1.0", "10"),
+            ("1.0", "1.0.0"),
+            ("1.0", "1.0~"),
+            ("1.0a", "1.0b"),
+            ("1.0a1", "1.0a10"),
+        ] {
+            let a: Version = a.parse().unwrap();
+            let b: Version = b.parse().unwrap();
+            assert_ne!(a, b);
+            assert_ne!(hash_of(&a), hash_of(&b), "{} and {}", a, b);
+        }
     }
 
     #[test]
